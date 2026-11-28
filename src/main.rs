@@ -1,8 +1,5 @@
-mod file_management;
 use std::{fs, path::PathBuf};
 use eframe::{egui};
-use egui::FontFamily::Name;
-use tokio::net::windows::named_pipe;
 
 struct Info {
     memo_text: String,
@@ -11,7 +8,9 @@ struct Info {
 
 struct App {
     info: Info,
-    current_path: Option<PathBuf> // store the currently open file (none means no file is currently open)
+    current_path: Option<PathBuf>, // store the currently open file (none means no file is currently open)
+    current_dir: Option<PathBuf>, // Store the current Directory if the user opens a folder instead of a file 
+    files_in_root: Vec<PathBuf> // files currently inside current dir
 }
 
 impl eframe::App for App {
@@ -41,7 +40,30 @@ impl eframe::App for App {
                         ui.close(); // close menu button drop down
                     }
 
-                    if ui.button("Open").clicked() {
+                    if ui.button("Open Folder").clicked() {
+
+                        if let Some(dir_path) = rfd::FileDialog::new() // pick a folder from your system
+                            .pick_folder() {
+
+                                self.files_in_root.clear();
+
+                                if let Ok(entires) = fs::read_dir(&dir_path) {
+
+                                    for e in entires.flatten() {
+
+                                        self.files_in_root.push(e.path());
+
+                                    }
+
+                                }
+
+                                self.current_dir = Some(dir_path); // store the current chosen directory
+
+                            }
+
+                    }
+
+                    if ui.button("Open File").clicked() {
 
                         if let Some(path) = rfd::FileDialog::new()
                             .add_filter("Text files", &["txt", "rs"]) // change later on
@@ -79,6 +101,58 @@ impl eframe::App for App {
             });
         });
 
+        egui::Panel::left("current_dir")
+            .show(ui, |ui| {
+
+                ui.heading("Current Directory");
+                ui.separator();
+                ui.add_space(5.0);
+
+                egui::ScrollArea::vertical()
+                    .show(ui, |ui|{
+
+                        for p in &self.files_in_root {
+
+                            let name = p.file_name()
+                                .unwrap()
+                                .to_string_lossy()
+                                .to_string();
+
+                            if p.is_file() {
+
+                                if ui.selectable_label(
+                                    self.current_path.as_ref() == Some(p),
+                                    format!("{}", name)
+                                ).clicked() {
+
+                                    match fs::read_to_string(p) {
+
+                                        Ok(content) => {
+
+                                            self.info.memo_text = content;
+
+                                            self.info.heading = Some(name);
+
+                                            self.current_path = Some(p.clone()) // clone because vec contains borrowed paths while current path needs owned
+
+                                        }
+
+                                        Err(error) => {
+                                            eprintln!("Couldnt read Contents {:?}", error);
+                                        }
+
+                                    }
+
+                                }
+
+                            }
+
+                        } 
+
+                    });
+
+            });
+
         egui::CentralPanel::default().show(ui, |ui| {
             self.info.ui(ui);
         });
@@ -88,7 +162,7 @@ impl eframe::App for App {
 impl App {
     fn save_file(&self) {
         if let Some(path) = &self.current_path {
-            match fs::write(path, &self.info.memo_text) {
+            match std::fs::write(path, &self.info.memo_text) {
                 Ok(()) => {
                     println!("Saved {:?}", path);
                 }
@@ -125,22 +199,27 @@ impl Info {
                 
                 ui.horizontal_top(|ui| {
 
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 0.0;
-                        let line_count = memo_text.lines().count().max(1);
+                    // Commented out because the current approach causes a lot of lag for big files
 
-                        for i in 1..=line_count {
+                    // ui.vertical(|ui| {
+                    //     ui.spacing_mut().item_spacing.y = 0.0;
+                    //     let line_count = memo_text.lines().count().max(1);
 
-                            ui.label(i.to_string());
+                    //     for i in 1..=line_count {
 
-                        }
-                    });
+                    //         ui.label(i.to_string());
+
+                    //     }
+                    // });
+
 
                     ui.add(
                         egui::TextEdit::multiline(memo_text) // use ::show eventually for galley
                             .font(egui::TextStyle::Monospace)
                             //.desired_width(f32::INFINITY) // set the desired width to undefined (any width is fine)
                             .min_size(ui.available_size())
+                            .code_editor() // disables text wrapping (doesnt work)
+                            
                     );
 
                 });
@@ -161,7 +240,7 @@ fn main() -> eframe::Result {
     };
 
     eframe::run_native(
-        "My First GUI",
+        "Zip",
         options,
         Box::new(|cc| {
             cc.egui_ctx.set_visuals(egui::Visuals::dark());
@@ -169,10 +248,12 @@ fn main() -> eframe::Result {
             Ok(Box::new(App {
                 info: Info {
                     memo_text: String::new(),
-                    heading: None
+                    heading: None,
                 },
 
-                current_path: None
+                current_path: None,
+                current_dir: None,
+                files_in_root: Vec::new()
             }))
         }),
     )
