@@ -1,4 +1,4 @@
-use std::{fs, path::PathBuf};
+use std::{cmp::min, fs, path::PathBuf};
 use eframe::{egui};
 
 struct Info {
@@ -45,21 +45,21 @@ impl eframe::App for App {
                         if let Some(dir_path) = rfd::FileDialog::new() // pick a folder from your system
                             .pick_folder() {
 
-                                self.files_in_root.clear();
+                            self.files_in_root.clear();
 
-                                if let Ok(entires) = fs::read_dir(&dir_path) {
+                            if let Ok(entires) = fs::read_dir(&dir_path) {
 
-                                    for e in entires.flatten() {
+                                for e in entires.flatten() {
 
-                                        self.files_in_root.push(e.path());
-
-                                    }
+                                    self.files_in_root.push(e.path());
 
                                 }
 
-                                self.current_dir = Some(dir_path); // store the current chosen directory
-
                             }
+
+                            self.current_dir = Some(dir_path); // store the current chosen directory
+
+                        }
 
                     }
 
@@ -69,22 +69,22 @@ impl eframe::App for App {
                             .add_filter("Text files", &["txt", "rs"]) // change later on
                             .pick_file() {
 
-                                match std::fs::read_to_string(&path) { // check path (borrowed because ownership should go to currentPath)
-                                    Ok(contents) => {
-                                        self.info.memo_text = contents; // set the memo contetns to the chosen file
-                                        self.info.heading = path
-                                            .file_name()
-                                            .map(|name| name.to_string_lossy().into_owned()); // set heading to the currently open filename (gets the filename and converts from an OsStr to a &String to an owned string)
-                                        self.current_path = Some(path); // store the current path and pass ownership
-                                    }
-
-                                    Err(error) => {
-                                        eprintln!("Failed to open file {:?}", error); // couldnt open file
-                                    }
+                            match std::fs::read_to_string(&path) { // check path (borrowed because ownership should go to currentPath)
+                                Ok(contents) => {
+                                    self.info.memo_text = contents; // set the memo contetns to the chosen file
+                                    self.info.heading = path
+                                        .file_name()
+                                        .map(|name| name.to_string_lossy().into_owned()); // set heading to the currently open filename (gets the filename and converts from an OsStr to a &String to an owned string)
+                                    self.current_path = Some(path); // store the current path and pass ownership
                                 }
 
+                                Err(error) => {
+                                    eprintln!("Failed to open file {:?}", error); // couldnt open file
+                                }
                             }
-                        
+
+                        }
+
                         ui.close();
 
                     }
@@ -179,6 +179,20 @@ impl Info {
     fn ui(&mut self, ui: &mut egui::Ui) {
         let Self { memo_text, heading } = self; // gives mutable refrences to memo text and heading
 
+        let mut layouter = |ui: &egui::Ui, // ensure there is no text wrapping in the text edit
+                                            text:&dyn egui::TextBuffer,
+                                            _wrap_width: f32| -> std::sync::Arc<egui::Galley> {
+            let mut job = egui::text::LayoutJob::simple(
+                text.as_str().to_owned(), // text to use 
+                egui::FontId::monospace(14.0), // font id
+                ui.visuals().text_color(), // colour
+                f32::INFINITY // wrap width
+            );
+
+            job.wrap.max_width = f32::INFINITY;
+            ui.fonts_mut(|fonts| fonts.layout_job(job))
+        };
+
         ui.vertical_centered(|ui| {
 
             match heading {
@@ -195,8 +209,8 @@ impl Info {
         });
 
         egui::ScrollArea::both()
-            .show(ui, |ui| {
-                
+            .show_viewport(ui, |ui, viewport| { // gives ui context and viewport area also adds content to the scroll area
+
                 ui.horizontal_top(|ui| {
 
                     // Commented out because the current approach causes a lot of lag for big files
@@ -212,14 +226,77 @@ impl Info {
                     //     }
                     // });
 
+                    // lazy loading line idexes
+
+                    let font_id = egui::FontId::monospace(14.0);
+
+                    let line_heights = ui.fonts_mut(|fonts| { // get the height of each row so that line indexes match
+                        fonts.row_height(&font_id)
+                    });
+
+                    let total_lines = memo_text.lines().count().max(1);
+
+                    let line_index_width = 45.0; // size of the line index gutter
+
+                    let first_line = ((viewport.min.y / line_heights).floor() as usize)
+                        .min(total_lines); // top of screen y divided by line heights (min.y is the y is the lowest y for the viewport and max.y is the biggest y)
+
+                    let last_line = ((viewport.max.y / line_heights).ceil() as usize)
+                        .min(total_lines); // bottom of screen y divided by line heights (ceil and floor to include very last and very first lines even if only slightly visible)
+
+                    // .min is an upper limit if the calculation exceeds total lines it returns total lines and .max is a lower limit it returns the smaller of the two (dumbass naming)
+
+                    let lines_visible = last_line - first_line; // simplify into a variable possibly useful later on
+
+                    ui.allocate_ui(
+                        egui::vec2(line_index_width, ui.available_height()), 
+                        |ui| {
+
+                            ui.with_layout(
+                                egui::Layout::top_down(egui::Align::Min),
+                                |ui| {
+
+                                    ui.spacing_mut().item_spacing.y = 0.0;
+
+                                    ui.add_space(
+                                        first_line as f32 * line_heights
+                                    ); // calculate the amounts of fakes lines to allocate space for to keep the current indexes in the view port
+
+                                    for line_num in first_line..last_line { // create labels for first visible line to last visible line
+
+                                        ui.allocate_ui(egui::vec2(ui.available_width(), line_heights),
+                                        |ui| {
+
+                                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| { // align the line index to the right horizontally and in the center vertically
+
+                                                ui.label(
+                                                    egui::RichText::new((line_num+1).to_string())
+                                                        .font(font_id.clone())   
+                                                )
+
+                                            });
+
+                                        });
+
+                                    }
+
+                                    ui.add_space((total_lines-last_line) as f32 * line_heights); // add space after the line indexes so it doesnt go to the very bottom of the document
+
+                                }
+                            );
+
+                        }
+                    );
+
 
                     ui.add(
                         egui::TextEdit::multiline(memo_text) // use ::show eventually for galley
-                            .font(egui::TextStyle::Monospace)
+                            .font(egui::FontId::monospace(14.0))
                             //.desired_width(f32::INFINITY) // set the desired width to undefined (any width is fine)
                             .min_size(ui.available_size())
-                            .code_editor() // disables text wrapping (doesnt work)
-                            
+                            .layouter(&mut layouter) // custom text styling and disbales wrapping
+
                     );
 
                 });
