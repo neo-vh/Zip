@@ -7,9 +7,9 @@
 
 
 
+mod file_system; // handle all the recursive and long file system stuff
 
-
-use std::{cmp::min, fs, path::PathBuf};
+use std::{fs, path::{PathBuf, Path}};
 use eframe::{egui};
 
 struct Info {
@@ -24,7 +24,7 @@ struct App {
     files_in_root: Vec<PathBuf> // files currently inside current dir
 }
 
-impl eframe::App for App {
+impl eframe::App for App { 
 
     fn ui(
         &mut self,
@@ -115,61 +115,26 @@ impl eframe::App for App {
         egui::Panel::left("current_dir")
             .show(ui, |ui| {
 
-                ui.heading("Current Directory");
+                ui.heading("Directory View");
                 ui.separator();
                 ui.add_space(5.0);
 
-                egui::CollapsingHeader::new(self.current_dir.as_ref() // create a collapsing header around the entire open folder with the name of the current dir
-                    .and_then(|p| p.file_name())
-                    .map(|name| name.to_string_lossy().to_string())
-                    .unwrap_or_default()
-                ).default_open(false)
-                .show(ui, |ui| {
+                egui::ScrollArea::both()
+                    .show(ui, |ui| { // scroll area that contains the entire dir view
 
-                    egui::ScrollArea::vertical()
-                    .show(ui, |ui|{
+                    egui::CollapsingHeader::new(self.current_dir.as_ref() // create a collapsing header around the entire open folder with the name of the current dir
+                        .and_then(|p| p.file_name())
+                        .map(|name| name.to_string_lossy().to_string())
+                        .unwrap_or_default() // just a long way to convert the Option to a name I can use for the heading (very stupid way to have done it)
+                    ).default_open(true) // starts open or closed
+                        .show(ui, |ui| { // what goes inside the main header
 
-                        for p in &self.files_in_root {
-
-                            let name = p.file_name()
-                                .unwrap()
-                                .to_string_lossy()
-                                .to_string();
-
-                            if p.is_file() { // if file 
-
-                                if ui.selectable_label(
-                                    self.current_path.as_ref() == Some(p),
-                                    format!("{}", name)
-                                ).clicked() {
-
-                                    match fs::read_to_string(p) {
-
-                                        Ok(content) => {
-
-                                            self.info.memo_text = content;
-
-                                            self.info.heading = Some(name);
-
-                                            self.current_path = Some(p.clone()) // clone because vec contains borrowed paths while current path needs owned
-
-                                        }
-
-                                        Err(error) => {
-                                            eprintln!("Couldnt read Contents {:?}", error);
-                                        }
-
-                                    }
-
-                                }
-
-                            }
-
-                        } 
+                            // recursive rendering here
 
                     });
 
-                });
+                    })
+
 
 
             });
@@ -247,7 +212,7 @@ impl Info {
                     //     }
                     // });
 
-                    // lazy loading line idexes
+                    // lazy loading line idexes (still needs to be fixed since line indexes drift)
 
                     let font_id = egui::FontId::monospace(14.0);
 
@@ -328,6 +293,28 @@ impl Info {
 
     }
 }
+
+fn render_directory(
+    ui: &mut egui::Ui, // current ui context
+    path: &Path, // path currently being rendered
+    app: &mut App, // hand it a mutable instance to the current app instance (so it has variables like memo text)
+) { // handle recursively rendering the directory view contents
+
+    let contents = file_system::dir_contents(path); // get the paths inside the current dir
+
+    for p in &contents { // contents borrowed so that p doesnt take ownership of paths (allows us to keep the paths)
+
+        if p.is_file() {
+
+            
+
+        }
+
+    }
+
+}
+
+
 
 fn main() -> eframe::Result {
 
