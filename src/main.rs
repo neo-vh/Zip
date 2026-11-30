@@ -1,3 +1,14 @@
+// ignoring GUI issues until app functionality is complete (mainly the line index numbers not ligning up correctly also includes LSP and text highlighting)
+// functionality still needed : 
+    // opening folders should open subfolders too
+
+
+
+
+
+
+
+
 use std::{cmp::min, fs, path::PathBuf};
 use eframe::{egui};
 
@@ -108,7 +119,14 @@ impl eframe::App for App {
                 ui.separator();
                 ui.add_space(5.0);
 
-                egui::ScrollArea::vertical()
+                egui::CollapsingHeader::new(self.current_dir.as_ref() // create a collapsing header around the entire open folder with the name of the current dir
+                    .and_then(|p| p.file_name())
+                    .map(|name| name.to_string_lossy().to_string())
+                    .unwrap_or_default()
+                ).default_open(false)
+                .show(ui, |ui| {
+
+                    egui::ScrollArea::vertical()
                     .show(ui, |ui|{
 
                         for p in &self.files_in_root {
@@ -118,7 +136,7 @@ impl eframe::App for App {
                                 .to_string_lossy()
                                 .to_string();
 
-                            if p.is_file() {
+                            if p.is_file() { // if file 
 
                                 if ui.selectable_label(
                                     self.current_path.as_ref() == Some(p),
@@ -150,6 +168,9 @@ impl eframe::App for App {
                         } 
 
                     });
+
+                });
+
 
             });
 
@@ -233,6 +254,8 @@ impl Info {
                     let line_heights = ui.fonts_mut(|fonts| { // get the height of each row so that line indexes match
                         fonts.row_height(&font_id)
                     });
+
+                    // println!("{:?}", line_heights); // debug
 
                     let total_lines = memo_text.lines().count().max(1);
 
