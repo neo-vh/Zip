@@ -10,7 +10,8 @@
 mod file_system; // handle all the recursive and long file system stuff
 
 use std::{fs, path::{PathBuf, Path}};
-use eframe::{egui};
+use eframe::{egui, wgpu::naga::back::spv::Capability::CooperativeMatrixLayoutsARM};
+use egui::Color32;
 
 struct Info {
     memo_text: String,
@@ -115,28 +116,31 @@ impl eframe::App for App {
         egui::Panel::left("current_dir")
             .show(ui, |ui| {
 
-                ui.heading("Directory View");
-                ui.separator();
-                ui.add_space(5.0);
+                        ui.heading("Directory View");
+                        ui.separator();
+                        ui.add_space(5.0);
 
-                egui::ScrollArea::both()
-                    .show(ui, |ui| { // scroll area that contains the entire dir view
+                        egui::ScrollArea::both()
+                            .show(ui, |ui| { // scroll area that contains the entire dir view
 
-                    egui::CollapsingHeader::new(self.current_dir.as_ref() // create a collapsing header around the entire open folder with the name of the current dir
-                        .and_then(|p| p.file_name())
-                        .map(|name| name.to_string_lossy().to_string())
-                        .unwrap_or_default() // just a long way to convert the Option to a name I can use for the heading (very stupid way to have done it)
-                    ).default_open(true) // starts open or closed
-                        .show(ui, |ui| { // what goes inside the main header
+                            if let Some(root) = self.current_dir.clone() {
 
-                            // recursive rendering here
+                                egui::CollapsingHeader::new(
+                                    root.file_name()
+                                        .map(|name| name.to_string_lossy().to_string())
+                                        .unwrap_or_default()
+                                ).default_open(true)
+                                .id_salt(&root) // borrowed so salt doesnt get ownership of root
+                                .show(ui, |ui| {
+
+                                    render_directory(ui, &root, self);
+
+                                });
+
+                            }
+
 
                     });
-
-                    })
-
-
-
             });
 
         egui::CentralPanel::default().show(ui, |ui| {
@@ -184,10 +188,14 @@ impl Info {
             match heading {
 
                 Some(name) => {
-                    ui.heading(name.as_str())
+                    ui.heading(
+                        egui::RichText::new(
+                            name.as_str()
+                        ).text_style(egui::TextStyle::Heading)
+                    )
                 }
                 None => {
-                    ui.heading("Untitled")
+                    ui.heading("")
                 }
 
             }
@@ -304,11 +312,72 @@ fn render_directory(
 
     for p in &contents { // contents borrowed so that p doesnt take ownership of paths (allows us to keep the paths)
 
-        if p.is_file() {
+        let name = p.file_name() // get the name for the path
+            .unwrap()
+            .to_string_lossy()
+            .to_string();
 
+        if p.is_file() { // path is a file
+
+            if ui.selectable_label(
+                app.current_path.as_ref() == Some(p),
+                &name,
+            ).clicked() {
+
+                match fs::read_to_string(p) {
+
+                    Ok(content) => {
+
+
+                        // set content heading and current path to the correct values
+                        app.info.memo_text = content;
+                        app.info.heading = Some(name);
+                        app.current_path = Some(p.clone());
+
+                    }
+
+                    Err(error) => {
+
+                        eprintln!("Couldnt read file {:?} error {:?} occured", p, error);
+
+                    }
+
+                }
+
+            }
+
+        } else if p.is_dir() { // path is a dir
+
+            let colour = match name.as_str() { // basically a switch statement
+                "src" => egui::Color32::from_rgb(20, 100, 20),
+                "dist" => egui::Color32::from_rgb(20, 20, 100),
+                ".git" => egui::Color32::from_rgb(100, 20, 20),
+                "target" => egui::Color32::from_rgb(20, 20, 100),
+                _ => ui.visuals().text_color(), // none of the above
+            };
             
+            egui::CollapsingHeader::new(
+                egui::RichText::new(
+                    &name
+                ).color(colour)
+                
+            )
+                .default_open(match name.as_str() {
+
+                    "src" => true,
+                    _ => false
+                    
+                })
+                .id_salt(p)
+                .show(ui, |ui| {
+
+                    render_directory(ui, p, app); // recall render directory so it gets the sub directories inside this dir
+
+                });
+
 
         }
+
 
     }
 
