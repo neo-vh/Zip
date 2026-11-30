@@ -1,25 +1,36 @@
 // ignoring GUI issues until app functionality is complete (mainly the line index numbers not ligning up correctly also includes LSP and text highlighting)
-// functionality still needed : 
-    // opening folders should open subfolders too
-
-
-
+    // terminal area
 
 
 
 mod file_system; // handle all the recursive and long file system stuff
 
 use std::{fs, path::{PathBuf, Path}};
-use eframe::{egui, wgpu::naga::back::spv::Capability::CooperativeMatrixLayoutsARM};
-use egui::Color32;
+use eframe::{egui};
+
+use crate::BottomPanel::{Output, Terminal, Warnings};
 
 struct Info {
     memo_text: String,
     heading: Option<String>,
+    bottom_panel_text: String
+}
+
+#[derive(PartialEq)]
+enum BottomPanel {
+    Terminal,
+    Output,
+    Warnings,
+}
+
+struct BottomTab {
+    selected_tab: BottomPanel,
+    visible: bool
 }
 
 struct App {
     info: Info,
+    bottom_panel: BottomTab,
     current_path: Option<PathBuf>, // store the currently open file (none means no file is currently open)
     current_dir: Option<PathBuf>, // Store the current Directory if the user opens a folder instead of a file 
     files_in_root: Vec<PathBuf> // files currently inside current dir
@@ -113,6 +124,67 @@ impl eframe::App for App {
             });
         });
 
+        if self.bottom_panel.visible {
+
+            egui::Panel::bottom("terminal_area")
+                .resizable(true)
+                .default_size(ui.available_width())
+                .show(ui, |ui| {
+
+                    ui.vertical(|ui| {
+
+
+                        ui.horizontal(|ui| {
+
+                            if ui.selectable_label(self.bottom_panel.selected_tab == Terminal, "Terminal").clicked() {
+
+                                self.bottom_panel.selected_tab = Terminal;
+
+                            }
+
+                            if ui.selectable_label(self.bottom_panel.selected_tab == Output, "Output").clicked() {
+
+                                self.bottom_panel.selected_tab = Output;
+
+                            }
+
+                            if ui.selectable_label(self.bottom_panel.selected_tab == Warnings, "Warning").clicked() {
+
+                                self.bottom_panel.selected_tab = Warnings;
+
+                            }
+
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+
+                                    if ui.add(
+                                        egui::Button::new("x")
+                                            .fill(egui::Color32::TRANSPARENT)
+                                            .stroke(egui::Stroke::NONE)   
+                                    ).clicked() {
+
+                                        self.bottom_panel.visible = false;
+
+                                    }
+
+                                }
+                            )
+
+                        });
+
+                        ui.add(
+                                egui::TextEdit::multiline(
+                                    &mut self.info.bottom_panel_text
+                                ).min_size(ui.available_size())
+                            )
+
+                    });
+
+                });
+
+        }
+
         egui::Panel::left("current_dir")
             .show(ui, |ui| {
 
@@ -146,6 +218,8 @@ impl eframe::App for App {
         egui::CentralPanel::default().show(ui, |ui| {
             self.info.ui(ui);
         });
+
+
     }
 }
 
@@ -167,7 +241,7 @@ impl App {
 impl Info {
 
     fn ui(&mut self, ui: &mut egui::Ui) {
-        let Self { memo_text, heading } = self; // gives mutable refrences to memo text and heading
+        let Self { memo_text, heading, bottom_panel_text } = self; // gives mutable refrences to memo text and heading
 
         let mut layouter = |ui: &egui::Ui, // ensure there is no text wrapping in the text edit
                                             text:&dyn egui::TextBuffer,
@@ -405,6 +479,12 @@ fn main() -> eframe::Result {
                 info: Info {
                     memo_text: String::new(),
                     heading: None,
+                    bottom_panel_text: String::new()
+                },
+
+                bottom_panel: BottomTab {
+                    selected_tab: Terminal,
+                    visible: true
                 },
 
                 current_path: None,
