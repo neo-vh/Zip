@@ -7,8 +7,99 @@ mod file_system; // handle all the recursive and long file system stuff
 
 use std::{collections::HashMap, fs, path::{Path, PathBuf}};
 use eframe::{egui};
+use egui::Key::L;
+use serde::Deserialize;
 
 use crate::BottomPanel::{Output, Terminal, Warnings};
+
+const CONFIG_NAME: &str = "zip_config.json"; // expected name for the config file
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+struct UserConfig { // user customisable options
+
+    // Appearance
+    theme: String,
+    text_colour: String,
+    background_colour: String,
+    accent_colour: String,
+    font_size: f32,
+
+    // Editor
+    show_line_numbers: bool,
+    line_number_width: f32,
+    //word_wrap: bool,
+    //tab_size: usize,
+    syntax_highlighting: bool,
+
+    // Directory view
+    directory_resizable: bool,
+    accent_overides_folder: bool,
+    directory_visible: bool,
+    directory_width: f32,
+    auto_expand_folders: Vec<String>,
+    ignored_folders: Vec<String>,
+    folder_colours: HashMap<String, String>,
+    file_colours: HashMap<String, String>,
+
+    // Bottom panel
+    bottom_panel_resizable: bool,
+    bottom_panel_visible: bool,
+    bottom_panel_height: f32,
+    default_bottom_tab: String,
+
+    // Window
+    window_width: f32,
+    window_height: f32,
+}
+
+impl Default for UserConfig { // allow me to have a default function so I dont manually have to set 4 thousand values when giving egui the values
+    fn default() -> Self {
+        Self {
+            // Appearance
+            theme: "dark".into(),
+            text_colour: "#D4D4D4".into(),
+            background_colour: "#1E1E1E".into(),
+            accent_colour: "#4C8BF5".into(),
+            font_size: 14.0,
+
+            // Editor
+            show_line_numbers: true,
+            line_number_width: 45.0,
+            //word_wrap: false,
+            //tab_size: 4,
+            syntax_highlighting: true,
+
+            // Directory view
+            directory_resizable: true,
+            accent_overides_folder: true,
+            directory_visible: true,
+            directory_width: 200.0,
+            auto_expand_folders: vec!["src".into()],
+            ignored_folders: vec![
+                ".git".into(),
+                "target".into(),
+            ],
+            folder_colours: HashMap::from([
+                ("src".into(), "#146414".into()),
+                ("dist".into(), "#141464".into()),
+                (".git".into(), "#641414".into()),
+                ("target".into(), "#141464".into()),
+            ]),
+            file_colours: HashMap::new(),
+
+            // Bottom panel
+            bottom_panel_resizable: true,
+            bottom_panel_visible: true,
+            bottom_panel_height: 180.0,
+            default_bottom_tab: "terminal".into(),
+
+            // Window
+            window_width: 400.0,
+            window_height: 300.0,
+        }
+    }
+}
 
 struct Info {
     memo_text: String,
@@ -33,12 +124,39 @@ struct DirectoryView {
 }
 
 struct App {
+    config: UserConfig, // the user configs read from a json file on request
     info: Info,
     bottom_panel: BottomTab,
     dir_view:DirectoryView,
     current_path: Option<PathBuf>, // store the currently open file (none means no file is currently open)
     current_dir: Option<PathBuf>, // Store the current Directory if the user opens a folder instead of a file 
     files_in_root: Vec<PathBuf> // files currently inside current dir
+}
+
+fn hex_to_colour(hex: &str) -> Option<egui::Color32> { // turn a string hex into its decoded rgb and then a color32
+
+    let hex = hex.strip_prefix("#")?; // removes the hex prefix and checks if its there or not
+
+    if hex.len() != 6 {
+        return None;
+    }
+
+
+    // get the hex values seperately
+    let red_string = &hex[0..2];
+    let green_string = &hex[2..4];
+    let blue_string = &hex[4..6];
+
+
+    // turn them into usable (unsigned so cant be negative and 8 bit because hex has max values of 0-255) u8 integers
+    let r = u8::from_str_radix(red_string, 16).ok()?;
+    let g = u8::from_str_radix(green_string, 16).ok()?;
+    let b = u8::from_str_radix(blue_string, 16).ok()?;
+
+    Some(egui::Color32::from_rgb(r, g, b))
+
+
+
 }
 
 impl eframe::App for App { 
@@ -48,6 +166,14 @@ impl eframe::App for App {
         ui: &mut egui::Ui,
         _frame: &mut eframe::Frame,
     ) {
+
+        if ui.input_mut(|i| i.consume_key(
+            egui::Modifiers::CTRL | egui::Modifiers::SHIFT,
+            egui::Key::R
+        )) {
+            self.refresh_configs(ui.ctx()); // supplied with context for operations like changing the theme
+
+        }
 
         if ui.input_mut(|i| i.consume_key( // shortcut to save currently open file
             egui::Modifiers::CTRL,
@@ -153,7 +279,7 @@ impl eframe::App for App {
         if self.bottom_panel.visible {
 
             egui::Panel::bottom("terminal_area")
-                .resizable(true)
+                .resizable(self.config.bottom_panel_resizable)
                 .default_size(ui.available_width())
                 .show(ui, |ui| {
 
@@ -224,6 +350,8 @@ impl eframe::App for App {
         if self.dir_view.visible == true {
 
             egui::Panel::left("current_dir")
+            .min_size(self.config.directory_width) // remember to document this is MINIMUM size it can go bigger by resizing
+            .resizable(self.config.directory_resizable)
                 .show(ui, |ui| {
 
                             ui.horizontal(|ui| {
@@ -270,7 +398,7 @@ impl eframe::App for App {
             }
 
         egui::CentralPanel::default().show(ui, |ui| {
-            self.info.ui(ui);
+            self.info.ui(ui, &self.config);
         });
 
 
@@ -278,6 +406,75 @@ impl eframe::App for App {
 }
 
 impl App {
+    fn refresh_configs(&mut self, ctx: &egui::Context) {
+
+        let Some(config_path) = self.current_dir // look in the current directory for a config file
+            .as_ref()
+            .map(|dir| dir.join(&CONFIG_NAME))
+        else { // if no directory is open 
+
+            eprintln!("No directory open");
+            return;
+
+        };
+
+        match fs::read_to_string(config_path) {
+
+            Ok(contents) => {
+
+                match serde_json::from_str::<UserConfig>(&contents) { 
+                    Ok(config) => { // succesfully loaded the config
+                        self.config = config;
+                        println!("Refreshed Config Styling");
+
+                        // change things like theme
+
+                        let mut visuals = match self.config.theme.as_str() { // create visuals since panel colour is apart of the theme and needs to be used for background colour
+                            "dark" => egui::Visuals::dark(),
+                            "light" => egui::Visuals::light(),
+                            _ => egui::Visuals::dark(),
+                        };
+
+                        if let Some(colour) = hex_to_colour(&self.config.background_colour) {
+                            visuals.panel_fill = colour;
+                        }
+
+                        if let Some(accent) = hex_to_colour(&self.config.accent_colour) {
+                            visuals.selection.bg_fill = accent;
+
+                            visuals.widgets.active.bg_fill = accent;
+                            visuals.widgets.hovered.bg_fill = accent;
+                            if self.config.accent_overides_folder { // user wants the overide
+                                visuals.widgets.open.bg_fill = accent;
+                            } 
+                        }
+
+                        self.dir_view.visible = self.config.directory_visible; // is directory visible by default or hidden by default
+                        self.bottom_panel.visible = self.config.bottom_panel_visible; // is bottom panel hidden or visible by default
+                    
+                        ctx.set_visuals(visuals); // apply the custom theme created above with the edited versions of the defaults
+
+                    }
+
+                    Err(error) => {
+
+                        eprintln!("Resorting to default due to\n    -{:?}", error);
+
+                    }
+                }
+
+            }
+
+            Err(error) => {
+
+                eprintln!("Returning to defaults due to\n    -{:?}", error);
+
+            }
+
+        }
+
+    }
+
     fn save_file(&self) {
         if let Some(path) = &self.current_path {
             match std::fs::write(path, &self.info.memo_text) {
@@ -314,16 +511,21 @@ impl App {
 
 impl Info {
 
-    fn ui(&mut self, ui: &mut egui::Ui) {
+    fn ui(&mut self, ui: &mut egui::Ui, config: &UserConfig) {
         let Self { memo_text, heading, bottom_panel_text: _ } = self; // gives mutable refrences to memo text and heading
 
         let mut layouter = |ui: &egui::Ui, // ensure there is no text wrapping in the text edit
                                             text:&dyn egui::TextBuffer,
                                             _wrap_width: f32| -> std::sync::Arc<egui::Galley> {
             let mut job = egui::text::LayoutJob::simple(
+
                 text.as_str().to_owned(), // text to use 
-                egui::FontId::monospace(14.0), // font id
-                ui.visuals().text_color(), // colour
+
+                egui::FontId::monospace(config.font_size), // font being used
+
+                hex_to_colour(&config.text_colour)
+                    .unwrap_or(ui.visuals().text_color()), // custom colour or default colour
+
                 f32::INFINITY // wrap width
             );
 
@@ -370,7 +572,7 @@ impl Info {
 
                     // lazy loading line idexes (still needs to be fixed since line indexes drift)
 
-                    let font_id = egui::FontId::monospace(14.0);
+                    let font_id = egui::FontId::monospace(config.font_size);
 
                     let line_heights = ui.fonts_mut(|fonts| { // get the height of each row so that line indexes match
                         fonts.row_height(&font_id)
@@ -380,7 +582,7 @@ impl Info {
 
                     let total_lines = memo_text.lines().count().max(1);
 
-                    let line_index_width = 45.0; // size of the line index gutter
+                    let line_index_width = config.line_number_width; // size of the line index gutter
 
                     let first_line = ((viewport.min.y / line_heights).floor() as usize)
                         .min(total_lines); // top of screen y divided by line heights (min.y is the y is the lowest y for the viewport and max.y is the biggest y)
@@ -392,52 +594,56 @@ impl Info {
 
                     let lines_visible = last_line - first_line; // simplify into a variable possibly useful later on
 
-                    ui.allocate_ui(
-                        egui::vec2(line_index_width, ui.available_height()), 
-                        |ui| {
+                    if config.show_line_numbers {
 
-                            ui.with_layout(
-                                egui::Layout::top_down(egui::Align::Min),
-                                |ui| {
+                        ui.allocate_ui(
+                            egui::vec2(line_index_width, ui.available_height()), 
+                            |ui| {
 
-                                    ui.spacing_mut().item_spacing.y = 0.0;
+                                ui.with_layout(
+                                    egui::Layout::top_down(egui::Align::Min),
+                                    |ui| {
 
-                                    ui.add_space(
-                                        first_line as f32 * line_heights
-                                    ); // calculate the amounts of fakes lines to allocate space for to keep the current indexes in the view port
+                                        ui.spacing_mut().item_spacing.y = 0.0;
 
-                                    for line_num in first_line..last_line { // create labels for first visible line to last visible line
+                                        ui.add_space(
+                                            first_line as f32 * line_heights
+                                        ); // calculate the amounts of fakes lines to allocate space for to keep the current indexes in the view port
 
-                                        ui.allocate_ui(egui::vec2(ui.available_width(), line_heights),
-                                        |ui| {
+                                        for line_num in first_line..last_line { // create labels for first visible line to last visible line
 
-                                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),
-                                            |ui| { // align the line index to the right horizontally and in the center vertically
+                                            ui.allocate_ui(egui::vec2(ui.available_width(), line_heights),
+                                            |ui| {
 
-                                                ui.label(
-                                                    egui::RichText::new((line_num+1).to_string())
-                                                        .font(font_id.clone())   
-                                                )
+                                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),
+                                                |ui| { // align the line index to the right horizontally and in the center vertically
+
+                                                    ui.label(
+                                                        egui::RichText::new((line_num+1).to_string())
+                                                            .font(font_id.clone())   
+                                                    )
+
+                                                });
 
                                             });
 
-                                        });
+                                        }
+
+                                        ui.add_space((total_lines-last_line) as f32 * line_heights); // add space after the line indexes so it doesnt go to the very bottom of the document
 
                                     }
+                                );
 
-                                    ui.add_space((total_lines-last_line) as f32 * line_heights); // add space after the line indexes so it doesnt go to the very bottom of the document
-
-                                }
-                            );
-
-                        }
-                    );
+                            }
+                        );
+                    }
 
 
                     ui.add(
                         egui::TextEdit::multiline(memo_text) // use ::show eventually for galley
-                            .font(egui::FontId::monospace(14.0))
+                            .font(egui::FontId::monospace(config.font_size))
                             //.desired_width(f32::INFINITY) // set the desired width to undefined (any width is fine)
+                            .code_editor() // for tab spacing
                             .min_size(ui.available_size())
                             .layouter(&mut layouter) // custom text styling and disbales wrapping
 
@@ -466,10 +672,19 @@ fn render_directory(
             .to_string();
 
         if p.is_file() { // path is a file
+        
+            let colour = app.config.file_colours
+                .get(&name)
+                .and_then(|hex| hex_to_colour(hex))
+                .unwrap_or(hex_to_colour(&app.config.text_colour)
+                    .unwrap_or(ui.visuals().text_color())
+                );
 
             if ui.selectable_label(
                 app.current_path.as_ref() == Some(p),
-                &name,
+                egui::RichText::new(
+                    &name
+                ).color(colour),
             ).clicked() {
 
                 match fs::read_to_string(p) {
@@ -494,15 +709,12 @@ fn render_directory(
 
             }
 
-        } else if p.is_dir() { // path is a dir
+        } else if p.is_dir() && !app.config.ignored_folders.contains(&name) { // path is a dir
 
-            let colour = match name.as_str() { // basically a switch statement
-                "src" => egui::Color32::from_rgb(20, 100, 20),
-                "dist" => egui::Color32::from_rgb(20, 20, 100),
-                ".git" => egui::Color32::from_rgb(100, 20, 20),
-                "target" => egui::Color32::from_rgb(20, 20, 100),
-                _ => ui.visuals().text_color(), // none of the above
-            };
+            let colour = app.config.folder_colours
+                .get(&name) // get the current folder name and check what colour it should be
+                .and_then(|hex| hex_to_colour(hex)) // turn the stored hex into a color32 if the previous operations worked
+                .unwrap_or(ui.visuals().text_color());
             
             egui::CollapsingHeader::new(
                 egui::RichText::new(
@@ -510,12 +722,9 @@ fn render_directory(
                 ).color(colour)
                 
             )
-                .default_open(match name.as_str() {
-
-                    "src" => true,
-                    _ => false
-                    
-                })
+                .default_open(
+                    app.config.auto_expand_folders.contains(&name)
+                )
                 .id_salt(p)
                 .show(ui, |ui| {
 
@@ -547,7 +756,14 @@ fn main() -> eframe::Result {
         "Zip",
         options,
         Box::new(|cc| {
-            cc.egui_ctx.set_visuals(egui::Visuals::dark());
+            
+            let config = UserConfig::default();
+
+            match config.theme.as_str() {
+                "dark" => cc.egui_ctx.set_visuals(egui::Visuals::dark()),
+                "light" => cc.egui_ctx.set_visuals(egui::Visuals::light()),
+                _ => cc.egui_ctx.set_visuals(egui::Visuals::dark()),
+            }
 
             Ok(Box::new(App {
                 info: Info {
@@ -562,6 +778,8 @@ fn main() -> eframe::Result {
 
                     ]),
                 },
+
+                config: UserConfig::default(),
 
                 bottom_panel: BottomTab {
                     selected_tab: Terminal,
