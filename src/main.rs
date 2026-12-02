@@ -5,7 +5,7 @@
 
 mod file_system; // handle all the recursive and long file system stuff
 
-use std::{fs, path::{PathBuf, Path}};
+use std::{collections::HashMap, fs, path::{Path, PathBuf}};
 use eframe::{egui};
 
 use crate::BottomPanel::{Output, Terminal, Warnings};
@@ -13,7 +13,7 @@ use crate::BottomPanel::{Output, Terminal, Warnings};
 struct Info {
     memo_text: String,
     heading: Option<String>,
-    bottom_panel_text: String
+    bottom_panel_text: HashMap<String, String>
 }
 
 #[derive(PartialEq)]
@@ -28,9 +28,14 @@ struct BottomTab {
     visible: bool
 }
 
+struct DirectoryView {
+    visible: bool
+}
+
 struct App {
     info: Info,
     bottom_panel: BottomTab,
+    dir_view:DirectoryView,
     current_path: Option<PathBuf>, // store the currently open file (none means no file is currently open)
     current_dir: Option<PathBuf>, // Store the current Directory if the user opens a folder instead of a file 
     files_in_root: Vec<PathBuf> // files currently inside current dir
@@ -44,11 +49,26 @@ impl eframe::App for App {
         _frame: &mut eframe::Frame,
     ) {
 
-        if ui.input_mut(|i| i.consume_key(
+        if ui.input_mut(|i| i.consume_key( // shortcut to save currently open file
             egui::Modifiers::CTRL,
             egui::Key::S,
         )) {
             self.save_file();
+        }
+
+        if ui.input_mut(|i| i.consume_key( // shortcut to open termial
+            egui::Modifiers::CTRL,
+            egui::Key::T
+
+        )) {
+            self.flip_terminal();
+        }
+
+        if ui.input_mut(|i| i.consume_key(
+            egui::Modifiers::CTRL,
+            egui::Key::D,
+        )) {
+            self.flip_dir_view();
         }
 
         egui::Panel::top("menu_bar").show(ui, |ui| { // make the panel containing the menu bar
@@ -119,6 +139,12 @@ impl eframe::App for App {
 
                     }
 
+                    if ui.button("Save As").clicked() {
+
+                        // can be done using rfd do later
+
+                    }
+
                 })
 
             });
@@ -139,6 +165,7 @@ impl eframe::App for App {
                             if ui.selectable_label(self.bottom_panel.selected_tab == Terminal, "Terminal").clicked() {
 
                                 self.bottom_panel.selected_tab = Terminal;
+                            
 
                             }
 
@@ -173,9 +200,18 @@ impl eframe::App for App {
 
                         });
 
+                        let key = match &self.bottom_panel.selected_tab { // borrowed because it would move it out of self if it werent borrowed
+                            BottomPanel::Terminal => "terminal",
+                            BottomPanel::Warnings => "warning",
+                            BottomPanel::Output => "output"
+                        };
+
                         ui.add(
                                 egui::TextEdit::multiline(
-                                    &mut self.info.bottom_panel_text
+                                    
+                                    self.info.bottom_panel_text.get_mut(key)
+                                        .expect("Unable to get stored text for bottom panel")
+
                                 ).min_size(ui.available_size())
                             )
 
@@ -185,35 +221,53 @@ impl eframe::App for App {
 
         }
 
-        egui::Panel::left("current_dir")
-            .show(ui, |ui| {
+        if self.dir_view.visible == true {
 
-                        ui.heading("Directory View");
-                        ui.separator();
-                        ui.add_space(5.0);
+            egui::Panel::left("current_dir")
+                .show(ui, |ui| {
 
-                        egui::ScrollArea::both()
-                            .show(ui, |ui| { // scroll area that contains the entire dir view
+                            ui.horizontal(|ui| {
+                                ui.heading("Directory View");
 
-                            if let Some(root) = self.current_dir.clone() {
+                                if ui.add(
+                                    egui::Button::new("x")
+                                        .fill(egui::Color32::TRANSPARENT)
+                                        .stroke(egui::Stroke::NONE)
+                                ).clicked() {
 
-                                egui::CollapsingHeader::new(
-                                    root.file_name()
-                                        .map(|name| name.to_string_lossy().to_string())
-                                        .unwrap_or_default()
-                                ).default_open(true)
-                                .id_salt(&root) // borrowed so salt doesnt get ownership of root
-                                .show(ui, |ui| {
+                                    self.dir_view.visible = false;
 
-                                    render_directory(ui, &root, self);
+                                }
 
-                                });
+                            });
+                            
+                            ui.separator();
+                            ui.add_space(5.0);
 
-                            }
+                            egui::ScrollArea::both()
+                                .show(ui, |ui| { // scroll area that contains the entire dir view
+
+                                if let Some(root) = self.current_dir.clone() {
+
+                                    egui::CollapsingHeader::new(
+                                        root.file_name()
+                                            .map(|name| name.to_string_lossy().to_string())
+                                            .unwrap_or_default()
+                                    ).default_open(true)
+                                    .id_salt(&root) // borrowed so salt doesnt get ownership of root
+                                    .show(ui, |ui| {
+
+                                        render_directory(ui, &root, self);
+
+                                    });
+
+                                }
 
 
-                    });
-            });
+                        });
+                });
+
+            }
 
         egui::CentralPanel::default().show(ui, |ui| {
             self.info.ui(ui);
@@ -236,12 +290,32 @@ impl App {
             }
         }
     }
+
+    fn flip_terminal(&mut self) {
+        let flipped = match self.bottom_panel.visible {
+            true => false,
+            false => true,
+        };
+
+        self.bottom_panel.visible = flipped;
+    }
+
+    fn flip_dir_view(&mut self) {
+        
+        let flipped = match self.dir_view.visible {
+            true => false,
+            false => true,
+        };
+
+        self.dir_view.visible = flipped;
+
+    }
 }
 
 impl Info {
 
     fn ui(&mut self, ui: &mut egui::Ui) {
-        let Self { memo_text, heading, bottom_panel_text } = self; // gives mutable refrences to memo text and heading
+        let Self { memo_text, heading, bottom_panel_text: _ } = self; // gives mutable refrences to memo text and heading
 
         let mut layouter = |ui: &egui::Ui, // ensure there is no text wrapping in the text edit
                                             text:&dyn egui::TextBuffer,
@@ -479,13 +553,22 @@ fn main() -> eframe::Result {
                 info: Info {
                     memo_text: String::new(),
                     heading: None,
-                    bottom_panel_text: String::new()
+                    bottom_panel_text: HashMap::from([ // text for each of the menus in the bottom panel
+
+                        (String::from("terminal"), String::new()),
+                        (String::from("output"), String::new()),
+                        (String::from("warning"), String::new())
+                        
+
+                    ]),
                 },
 
                 bottom_panel: BottomTab {
                     selected_tab: Terminal,
                     visible: true
                 },
+
+                dir_view: DirectoryView { visible: true },
 
                 current_path: None,
                 current_dir: None,
