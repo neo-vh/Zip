@@ -27,7 +27,7 @@
 
   "bottom_panel_resizable": false,
   "bottom_panel_visible": true,
-  "bottom_panel_height": 180.0,
+  "bottom_panel_height": 150.0,
   "default_bottom_tab": "terminal",
 
   "window_width": 400.0,

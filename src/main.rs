@@ -1,5 +1,5 @@
 // ignoring GUI issues until app functionality is complete (mainly the line index numbers not ligning up correctly also includes LSP and text highlighting)
-    // terminal area
+    // quick nav (top bar tabs)
 
 
 
@@ -7,8 +7,8 @@ mod file_system; // handle all the recursive and long file system stuff
 
 use std::{collections::HashMap, fs, path::{Path, PathBuf}};
 use eframe::{egui};
-use egui::Key::L;
 use serde::Deserialize;
+use serde_json::to_string;
 
 use crate::BottomPanel::{Output, Terminal, Warnings};
 
@@ -130,7 +130,8 @@ struct App {
     dir_view:DirectoryView,
     current_path: Option<PathBuf>, // store the currently open file (none means no file is currently open)
     current_dir: Option<PathBuf>, // Store the current Directory if the user opens a folder instead of a file 
-    files_in_root: Vec<PathBuf> // files currently inside current dir
+    files_in_root: Vec<PathBuf>, // files currently inside current dir
+    loaded_files: HashMap<PathBuf, String> // files the user has already opened are added here for quick open (key is the path value is the files contents)
 }
 
 fn hex_to_colour(hex: &str) -> Option<egui::Color32> { // turn a string hex into its decoded rgb and then a color32
@@ -248,7 +249,7 @@ impl eframe::App for App {
                                 }
 
                                 Err(error) => {
-                                    eprintln!("Failed to open file {:?}", error); // couldnt open file
+                                    self.warn_print(format!("Failed to open file {:?}", error)); // couldnt open file
                                 }
                             }
 
@@ -276,11 +277,13 @@ impl eframe::App for App {
             });
         });
 
+        
+
         if self.bottom_panel.visible {
 
             egui::Panel::bottom("terminal_area")
                 .resizable(self.config.bottom_panel_resizable)
-                .default_size(ui.available_width())
+                .min_size(self.config.bottom_panel_height)
                 .show(ui, |ui| {
 
                     ui.vertical(|ui| {
@@ -332,6 +335,10 @@ impl eframe::App for App {
                             BottomPanel::Output => "output"
                         };
 
+                        egui::ScrollArea::both()
+                            .show(ui, |ui| {
+
+
                         ui.add(
                                 egui::TextEdit::multiline(
                                     
@@ -339,7 +346,15 @@ impl eframe::App for App {
                                         .expect("Unable to get stored text for bottom panel")
 
                                 ).min_size(ui.available_size())
+                                .interactive(match key {
+                                    "terminal" => {true},
+                                    "warning" => {false},
+                                    "output" => {false},
+                                    _ => {false}
+                                })
                             )
+
+                        });
 
                     });
 
@@ -397,15 +412,114 @@ impl eframe::App for App {
 
             }
 
-        egui::CentralPanel::default().show(ui, |ui| {
-            self.info.ui(ui, &self.config);
+        egui::CentralPanel::default().show(ui, |ui| { // panel that occupies the space the other panels leave over
+            
+            ui.vertical(|ui| {
+
+
+                ui.horizontal(|ui| {
+
+                    let open_paths: Vec<PathBuf> = self.loaded_files.keys().cloned().collect(); // get a list of the keys but have them as owned to avoid borrowing issues in the loop
+
+                    for p in open_paths { // loop through the files that are currently loaded (loaded contains file path and file contents)
+
+                        let Some(name) = p.file_name().map(|name| {
+                            name.to_string_lossy().into_owned()
+                        }) else {
+                            continue;
+                        };
+
+                        let active = Some(&p) == self.current_path.as_ref(); // is this the open file (p borrowed so ownership doesnt leave p and can be used later on)
+
+                        let fill = if active {
+                            ui.visuals().widgets.active.bg_fill
+                        } else {
+                            ui.visuals().widgets.inactive.bg_fill
+                        };
+
+                        let stroke = if active {
+                            ui.visuals().widgets.active.bg_stroke
+                        } else {
+                            ui.visuals().widgets.inactive.bg_stroke
+                        };
+
+                        egui::Frame::new() // make a new frame for each of the files currently loaded
+                            .fill(fill)
+                            .stroke(stroke)
+                            .inner_margin(egui::Margin::same(4))
+                            .corner_radius(4)
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+
+                                    let height = ui.spacing().interact_size.y;
+
+                                    if ui.add_sized(
+                                        [112.0, height],
+                                        egui::Button::selectable(active, &name) // name is borrowed otherwise it is lost
+                                    ).clicked() {
+
+                                        // switch the file opened
+
+                                        if let Some(content) = self.loaded_files.get_mut(&p) { // borrow p so its ownership isnt lost
+                                            self.info.memo_text = content.to_owned();
+                                        }
+
+                                        self.info.heading = Some(name.clone()); // cloned because heading expects an owned string and ownership needs to stay in loop
+                                        self.current_path = Some(p.clone()); // cloned so that it can be used to remove the file in the code below
+
+                                    }
+
+                                    if ui.add(
+
+                                        egui::Button::new("x")
+                                            .fill(egui::Color32::TRANSPARENT)
+                                            .stroke(egui::Stroke::NONE)
+
+                                    ).clicked() {
+                                        
+                                        // remove loaded file
+
+                                        self.loaded_files.remove(&p);
+                                        self.current_path = None;
+                                        self.info.memo_text.clear();
+                                        self.info.heading = None;
+
+                                    }
+
+                                })
+                            });
+
+                    }
+
+                });
+
+                self.info.ui(ui, &self.config); // text edit and number indexing ui
+
+            });
+            
         });
+
 
 
     }
 }
 
 impl App {
+
+    // to add colour printing I need a layouter for the text edit aswell as making it read only for specific tabs
+
+    fn warn_print(&mut self, text: String) {
+
+        if let Some(value) = self.info.bottom_panel_text.get_mut("warning") {
+
+            value.push_str(&format!("\n{text}")); // add the new warning to the currently existing warnings
+
+        } else {
+            self.info.bottom_panel_text.insert("warning".to_string(), text); // insert the key if it doesnt exist
+        }
+
+    }
+
     fn refresh_configs(&mut self, ctx: &egui::Context) {
 
         let Some(config_path) = self.current_dir // look in the current directory for a config file
@@ -413,7 +527,7 @@ impl App {
             .map(|dir| dir.join(&CONFIG_NAME))
         else { // if no directory is open 
 
-            eprintln!("No directory open");
+            self.warn_print("No directory open".to_string());
             return;
 
         };
@@ -451,6 +565,12 @@ impl App {
 
                         self.dir_view.visible = self.config.directory_visible; // is directory visible by default or hidden by default
                         self.bottom_panel.visible = self.config.bottom_panel_visible; // is bottom panel hidden or visible by default
+                        self.bottom_panel.selected_tab = match self.config.default_bottom_tab.as_str() {
+                            "terminal" => BottomPanel::Terminal,
+                            "output" => BottomPanel::Output,
+                            "warning" => BottomPanel::Warnings,
+                            _ => BottomPanel::Terminal,
+                        };
                     
                         ctx.set_visuals(visuals); // apply the custom theme created above with the edited versions of the defaults
 
@@ -458,7 +578,7 @@ impl App {
 
                     Err(error) => {
 
-                        eprintln!("Resorting to default due to\n    -{:?}", error);
+                        self.warn_print(format!("Resorting to default due to\n    -{:?}", error));
 
                     }
                 }
@@ -467,7 +587,7 @@ impl App {
 
             Err(error) => {
 
-                eprintln!("Returning to defaults due to\n    -{:?}", error);
+                self.warn_print(format!("Returning to defaults due to\n    -{:?}", error));
 
             }
 
@@ -475,14 +595,14 @@ impl App {
 
     }
 
-    fn save_file(&self) {
+    fn save_file(&mut self) {
         if let Some(path) = &self.current_path {
             match std::fs::write(path, &self.info.memo_text) {
                 Ok(()) => {
                     println!("Saved {:?}", path);
                 }
                 Err(error) => {
-                    eprintln!("Failed to save {:?}: {:?}", path, error);
+                    self.warn_print(format!("Failed to save {:?}: {:?}", path, error));
                 }
             }
         }
@@ -693,6 +813,7 @@ fn render_directory(
 
 
                         // set content heading and current path to the correct values
+                        app.loaded_files.insert(p.clone(), content.clone()); //  file to the loaded files for quick nav
                         app.info.memo_text = content;
                         app.info.heading = Some(name);
                         app.current_path = Some(p.clone());
@@ -701,7 +822,7 @@ fn render_directory(
 
                     Err(error) => {
 
-                        eprintln!("Couldnt read file {:?} error {:?} occured", p, error);
+                        app.warn_print(format!("Couldnt read file {:?} error {:?} occured", p, error));
 
                     }
 
@@ -741,7 +862,6 @@ fn render_directory(
 }
 
 
-
 fn main() -> eframe::Result {
 
     let options = eframe::NativeOptions {
@@ -766,6 +886,7 @@ fn main() -> eframe::Result {
             }
 
             Ok(Box::new(App {
+                loaded_files: HashMap::new(),
                 info: Info {
                     memo_text: String::new(),
                     heading: None,
