@@ -1,5 +1,5 @@
 // ignoring GUI issues until app functionality is complete (mainly the line index numbers not ligning up correctly also includes LSP and text highlighting)
-    // quick nav (top bar tabs)
+    // 
 
 
 
@@ -8,9 +8,8 @@ mod file_system; // handle all the recursive and long file system stuff
 use std::{collections::HashMap, fs, path::{Path, PathBuf}};
 use eframe::{egui};
 use serde::Deserialize;
-use serde_json::to_string;
 
-use crate::BottomPanel::{Output, Terminal, Warnings};
+use crate::BottomPanel::{Output, Terminal, Warnings}; // shortens the names for the BottomPanel enums
 
 const CONFIG_NAME: &str = "zip_config.json"; // expected name for the config file
 
@@ -51,6 +50,12 @@ struct UserConfig { // user customisable options
     // Window
     window_width: f32,
     window_height: f32,
+
+    languages: HashMap<
+        String, HashMap< // filename and keywords
+            String, String // keywords and colours (hex)
+            >
+    >
 }
 
 impl Default for UserConfig { // allow me to have a default function so I dont manually have to set 4 thousand values when giving egui the values
@@ -97,6 +102,8 @@ impl Default for UserConfig { // allow me to have a default function so I dont m
             // Window
             window_width: 400.0,
             window_height: 300.0,
+
+            languages: HashMap::new() // the hashmap containing all the syntax highlighting information
         }
     }
 }
@@ -157,6 +164,159 @@ fn hex_to_colour(hex: &str) -> Option<egui::Color32> { // turn a string hex into
     Some(egui::Color32::from_rgb(r, g, b))
 
 
+
+}
+
+fn syntax_highlighting(
+    text: &str, // the text to use for the highlighting job under the table
+    keywords: Option<&HashMap<String, String>>, // the keywords and their colours to apply to the text above (option because file extension could be none or not included in options)
+    default_colour: egui::Color32, // the default colour incase the condom doesnt work
+    font_size: f32, // the default font size to ensure the font size stays consistent will help with line rendering
+) -> egui::text::LayoutJob {
+
+    let mut job = egui::text::LayoutJob::default();
+
+    let font = egui::FontId::monospace(font_size);
+
+    job.wrap.max_width = f32::INFINITY;
+
+    // loop through and apply the highlighting to the keywords
+
+    // for word in text.split_whitespace() { // loop through every word seperated by whitespace in the text given
+
+    // below code works but doesnt preserve spaces
+
+    //     let colour = keywords
+    //         .and_then(|map| map.get(word))
+    //         .and_then(|hex| hex_to_colour(hex))
+    //         .unwrap_or(default_colour); // get the keywords desired colour is none if there is no colour thus will be used as default colour
+
+    //     job.append(word, 0.0, egui::TextFormat {
+    //         font_id: font.clone(),
+    //         color: colour,
+    //         ..Default::default()
+    //     });
+
+    // }
+
+    // same loop but preserve new lines and spaces (add comments to actually remember what this does eventually ts confusing as fuck)
+
+    let mut start_index = 0;
+
+    while start_index < text.len() { // while start index isnt outside of file (keep track of the current position within the file)
+
+
+        // LOT OF FIXES NEEDED THIS WAS WRITTEN EXTREMELY POORLY AND VERY LATE AT NIGHT FINISHED AT 3:12 AM
+
+        // start of a defining block ? 
+
+        if let Some(keyword) = ["fn", "impl", "struct"] 
+            .iter()
+            .find(|keyword| text[start_index..].starts_with(**keyword)) {
+
+                let mut end = start_index + keyword.len();
+
+                let name_colour = hex_to_colour("#684656")
+                    .unwrap_or(default_colour); // replace with colouring from the json
+
+                let keyword_colour = keywords
+                    .and_then(|map| map.get(*keyword))
+                    .and_then(|hex| hex_to_colour(hex))
+                    .unwrap_or(default_colour);
+
+                job.append(&text[start_index..end], 0.0, egui::TextFormat {
+                    font_id: font.clone(),
+                    color: keyword_colour,
+                    ..Default::default() 
+                });
+
+                start_index = end;
+
+                end = text[start_index..]
+                    .find("{")
+                    .map(|i| start_index + i)
+                    .unwrap_or(text.len()); // block never ends
+
+                let name = &text[start_index..end];
+
+                job.append(name, 0.0, egui::TextFormat {
+                    font_id: font.clone(),
+                    color: name_colour,
+                    ..Default::default()
+                });
+
+                start_index = end;
+                continue;
+
+            }
+
+        // are we at a comment or not (make this stuff apart of the json)
+
+        if text[start_index..].starts_with("//") { // replace // with the stored comment identifier
+
+            let end = text[start_index..] // get the index the comment ends at (lastest new line)
+                .find("\n")
+                .map(|i| start_index + i) // advance current position
+                .unwrap_or(text.len()); // comment never ends
+
+            let comment = &text[start_index..end]; // borrowed because we take the slice of the text instead of peeking at it like we do above
+
+            let comment_colour = hex_to_colour("#507a5d")
+                .unwrap_or(default_colour);
+            
+
+            job.append(comment, 0.0, egui::TextFormat {
+                font_id: font.clone(),
+                color: comment_colour,
+                ..Default::default()
+            });
+
+            start_index = end;
+
+            continue;
+
+        }
+
+        let is_whitespace = text[start_index..] // are we at a blank space or not
+            .chars()
+            .next()
+            .unwrap()
+            .is_whitespace();
+
+        let mut end = start_index;
+
+        for (i, c) in text[start_index..].char_indices() { // loop over the current group of text
+
+            if c.is_whitespace() != is_whitespace { // if the group ends then break
+                break;
+            }
+
+            end = start_index + i + c.len_utf8();
+
+ 
+        }
+
+        let token = &text[start_index..end]; // grab the group of letters we found above
+
+        let colour = keywords // get the colour it should be
+            .and_then(|map| map.get(token))
+            .and_then(|hex| hex_to_colour(hex))
+            .unwrap_or(default_colour);
+
+
+        job.append( // make it the colour it should be
+            token, 0.0, egui::TextFormat {
+                font_id: font.clone(),
+                color: colour,
+                ..Default::default()
+            });
+
+        start_index = end;
+
+
+    }
+
+    job // return job
 
 }
 
@@ -493,7 +653,7 @@ impl eframe::App for App {
 
                 });
 
-                self.info.ui(ui, &self.config); // text edit and number indexing ui
+                self.info.ui(ui, &self.config, self.current_path.as_deref()); // text edit and number indexing ui, aswell as the current working path 
 
             });
             
@@ -506,7 +666,21 @@ impl eframe::App for App {
 
 impl App {
 
-    // to add colour printing I need a layouter for the text edit aswell as making it read only for specific tabs
+        // to add colour printing I need a layouter for the text edit aswell as making it read only for specific tabs (read only is done)
+
+    fn _output_print(&mut self, text: String) {
+
+        if let Some(value) = self.info.bottom_panel_text.get_mut("output") {
+
+            value.push_str(&format!("\n{text}"));
+
+        } else {
+
+            self.info.bottom_panel_text.insert("warning".to_string(), text);
+
+        }
+
+    }
 
     fn warn_print(&mut self, text: String) {
 
@@ -631,25 +805,40 @@ impl App {
 
 impl Info {
 
-    fn ui(&mut self, ui: &mut egui::Ui, config: &UserConfig) {
-        let Self { memo_text, heading, bottom_panel_text: _ } = self; // gives mutable refrences to memo text and heading
+    fn ui(&mut self, ui: &mut egui::Ui, config: &UserConfig, currentpath: Option<&Path>) {
+        let Self { memo_text, heading, bottom_panel_text: _ } = self; // gives mutable refrences to memo text and heading\
+
+        let extension = currentpath
+            .and_then(|path| path.extension())
+            .map(|ext| format!(".{}", ext.to_string_lossy()));
+
+        let keywords = extension
+            .as_ref()
+            .and_then(|ext| config.languages.get(ext));
 
         let mut layouter = |ui: &egui::Ui, // ensure there is no text wrapping in the text edit
                                             text:&dyn egui::TextBuffer,
                                             _wrap_width: f32| -> std::sync::Arc<egui::Galley> {
-            let mut job = egui::text::LayoutJob::simple(
+            // let mut job = egui::text::LayoutJob::simple(
 
-                text.as_str().to_owned(), // text to use 
+            //     text.as_str().to_owned(), // text to use 
 
-                egui::FontId::monospace(config.font_size), // font being used
+            //     egui::FontId::monospace(config.font_size), // font being used
 
+            //     hex_to_colour(&config.text_colour)
+            //         .unwrap_or(ui.visuals().text_color()), // custom colour or default colour
+
+            //     f32::INFINITY // wrap width
+            // );
+
+            let job = syntax_highlighting(
+                text.as_str(),
+                keywords,
                 hex_to_colour(&config.text_colour)
-                    .unwrap_or(ui.visuals().text_color()), // custom colour or default colour
-
-                f32::INFINITY // wrap width
+                    .unwrap_or(ui.visuals().text_color()),
+                config.font_size
             );
-
-            job.wrap.max_width = f32::INFINITY;
+                    
             ui.fonts_mut(|fonts| fonts.layout_job(job))
         };
 
@@ -712,7 +901,7 @@ impl Info {
 
                     // .min is an upper limit if the calculation exceeds total lines it returns total lines and .max is a lower limit it returns the smaller of the two (dumbass naming)
 
-                    let lines_visible = last_line - first_line; // simplify into a variable possibly useful later on
+                    let _lines_visible = last_line - first_line; // simplify into a variable possibly useful later on
 
                     if config.show_line_numbers {
 
