@@ -35,17 +35,15 @@ in order to avoid having a massive config system for colours and themes inside t
 ```json
 {
   "theme": "dark",
-  "text_colour": "#ffffff",
+  "text_colour": "#D4D4D4",
   "background_colour": "#000000",
   "accent_colour": "#4C8BF5",
   "font_size": 14.0,
-
   "show_line_numbers": false,
   "line_number_width": 45.0,
   "syntax_highlighting": true,
- 
-  "directory_resizable": false,	
-  "accent_overides_folder": false,
+  "directory_resizable": true,
+  "accent_overides_folder": true,
   "directory_visible": true,
   "directory_width": 200.0,
   "auto_expand_folders": [
@@ -53,46 +51,43 @@ in order to avoid having a massive config system for colours and themes inside t
   ],
   "ignored_folders": [],
   "folder_colours": {
-    "src": "#617c70",
+    "src": "#146414",
     "dist": "#141464",
     ".git": "#641414",
     "target": "#141464"
   },
   "file_colours": {},
-
-  "bottom_panel_resizable": false,
+  "bottom_panel_resizable": true,
   "bottom_panel_visible": true,
-  "bottom_panel_height": 150.0,
+  "bottom_panel_height": 180.0,
   "default_bottom_tab": "terminal",
-
   "window_width": 400.0,
   "window_height": 300.0,
-
   "languages": {
 
-    ".py": {
-      
-    },
-
     ".rs": {
-
-      
-      "let": "#FF00C8",
-      "const": "#FF00C8",
-      "fn": "#6b7199",
-      "impl": "#6b7199",
-      "struct": "#6b7199",
-      "//": "#00FF00",
-      "if": "#0000FF"
-      
-
-    },
-    
-    ".java": {
-      
+      "identifiers": {
+        "comment": "//",
+        "function": "fn",
+        "struct": "struct",
+        "implementation": "impl"
+      },
+      "exclusions": {
+        "let": "#F38BA8",
+        "mut": "#F38BA8"
+      },
+      "names": {
+        "definer-colour": "#CBA6F7",
+        "name-colour": "#89B4FA"
+      },
+      "comments": {
+        "indicator-colour": "#F9E2AF",
+        "text-colour": "#A6E3A1"
+      }
     }
 
-  }
+  },
+  "custom_highlight_override": false
 }
 
 ```
