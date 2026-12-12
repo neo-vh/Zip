@@ -53,9 +53,13 @@ struct UserConfig { // user customisable options
 
     languages: HashMap<
         String, HashMap< // filename and keywords
-            String, String // keywords and colours (hex)
+            String, HashMap< // keywords and colours (hex)
+                String, String // keywords and their colours (name colour and definer colour)
+                >
             >
-    >
+    >,
+
+    custom_highlight_override: bool
 }
 
 impl Default for UserConfig { // allow me to have a default function so I dont manually have to set 4 thousand values when giving egui the values
@@ -103,7 +107,8 @@ impl Default for UserConfig { // allow me to have a default function so I dont m
             window_width: 400.0,
             window_height: 300.0,
 
-            languages: HashMap::new() // the hashmap containing all the syntax highlighting information
+            languages: HashMap::new(), // the hashmap containing all the syntax highlighting information
+            custom_highlight_override: false // custom colours dont by default override the categoric ones
         }
     }
 }
@@ -169,9 +174,16 @@ fn hex_to_colour(hex: &str) -> Option<egui::Color32> { // turn a string hex into
 
 fn syntax_highlighting(
     text: &str, // the text to use for the highlighting job under the table
-    keywords: Option<&HashMap<String, String>>, // the keywords and their colours to apply to the text above (option because file extension could be none or not included in options)
+    language_config: Option< // the keywords and their colours to apply to the text above (option because file extension could be none or not included in options)
+        &HashMap<
+            String, HashMap<
+                String, String
+            >
+        >    
+    >,
     default_colour: egui::Color32, // the default colour incase the condom doesnt work
     font_size: f32, // the default font size to ensure the font size stays consistent will help with line rendering
+    overide_custom: bool
 ) -> egui::text::LayoutJob {
 
     let mut job = egui::text::LayoutJob::default();
@@ -206,113 +218,200 @@ fn syntax_highlighting(
     while start_index < text.len() { // while start index isnt outside of file (keep track of the current position within the file)
 
 
-        // LOT OF FIXES NEEDED THIS WAS WRITTEN EXTREMELY POORLY AND VERY LATE AT NIGHT FINISHED AT 3:12 AM
+    //     // LOT OF FIXES NEEDED THIS WAS WRITTEN EXTREMELY POORLY AND VERY LATE AT NIGHT FINISHED AT 3:12 AM
 
-        // start of a defining block ? 
+    //     // start of a defining block ? 
 
-        if let Some(keyword) = ["fn", "impl", "struct"] 
-            .iter()
-            .find(|keyword| text[start_index..].starts_with(**keyword)) {
+    //     if let Some(keyword) = ["fn", "impl", "struct"] 
+    //         .iter()
+    //         .find(|keyword| text[start_index..].starts_with(**keyword)) {
 
-                let mut end = start_index + keyword.len();
+    //             let mut end = start_index + keyword.len();
 
-                let name_colour = hex_to_colour("#684656")
-                    .unwrap_or(default_colour); // replace with colouring from the json
+    //             let name_colour = hex_to_colour("#684656")
+    //                 .unwrap_or(default_colour); // replace with colouring from the json
 
-                let keyword_colour = keywords
-                    .and_then(|map| map.get(*keyword))
-                    .and_then(|hex| hex_to_colour(hex))
-                    .unwrap_or(default_colour);
+    //             let keyword_colour = keywords
+    //                 .and_then(|map| map.get(*keyword))
+    //                 .and_then(|hex| hex_to_colour(hex))
+    //                 .unwrap_or(default_colour);
 
-                job.append(&text[start_index..end], 0.0, egui::TextFormat {
-                    font_id: font.clone(),
-                    color: keyword_colour,
-                    ..Default::default() 
-                });
+    //             job.append(&text[start_index..end], 0.0, egui::TextFormat {
+    //                 font_id: font.clone(),
+    //                 color: keyword_colour,
+    //                 ..Default::default() 
+    //             });
 
-                start_index = end;
+    //             start_index = end;
 
-                end = text[start_index..]
-                    .find("{")
-                    .map(|i| start_index + i)
-                    .unwrap_or(text.len()); // block never ends
+    //             end = text[start_index..]
+    //                 .find("{")
+    //                 .map(|i| start_index + i)
+    //                 .unwrap_or(text.len()); // block never ends
 
-                let name = &text[start_index..end];
+    //             let name = &text[start_index..end];
 
-                job.append(name, 0.0, egui::TextFormat {
-                    font_id: font.clone(),
-                    color: name_colour,
-                    ..Default::default()
-                });
+    //             job.append(name, 0.0, egui::TextFormat {
+    //                 font_id: font.clone(),
+    //                 color: name_colour,
+    //                 ..Default::default()
+    //             });
 
-                start_index = end;
-                continue;
+    //             start_index = end;
+    //             continue;
 
-            }
+    //         }
 
-        // are we at a comment or not (make this stuff apart of the json)
+    //     // are we at a comment or not (make this stuff apart of the json)
 
-        if text[start_index..].starts_with("//") { // replace // with the stored comment identifier
+    //     if text[start_index..].starts_with("//") { // replace // with the stored comment identifier
 
-            let end = text[start_index..] // get the index the comment ends at (lastest new line)
-                .find("\n")
-                .map(|i| start_index + i) // advance current position
-                .unwrap_or(text.len()); // comment never ends
+    //         let end = text[start_index..] // get the index the comment ends at (lastest new line)
+    //             .find("\n")
+    //             .map(|i| start_index + i) // advance current position
+    //             .unwrap_or(text.len()); // comment never ends
 
-            let comment = &text[start_index..end]; // borrowed because we take the slice of the text instead of peeking at it like we do above
+    //         let comment = &text[start_index..end]; // borrowed because we take the slice of the text instead of peeking at it like we do above
 
-            let comment_colour = hex_to_colour("#507a5d")
-                .unwrap_or(default_colour);
+    //         let comment_colour = hex_to_colour("#507a5d")
+    //             .unwrap_or(default_colour);
             
 
-            job.append(comment, 0.0, egui::TextFormat {
-                font_id: font.clone(),
-                color: comment_colour,
-                ..Default::default()
-            });
+    //         job.append(comment, 0.0, egui::TextFormat {
+    //             font_id: font.clone(),
+    //             color: comment_colour,
+    //             ..Default::default()
+    //         });
 
-            start_index = end;
+    //         start_index = end;
 
-            continue;
+    //         continue;
 
-        }
+    //     }
 
+    //     let is_whitespace = text[start_index..] // are we at a blank space or not
+    //         .chars()
+    //         .next()
+    //         .unwrap()
+    //         .is_whitespace();
+
+    //     let mut end = start_index;
+
+    //     for (i, c) in text[start_index..].char_indices() { // loop over the current group of text
+
+    //         if c.is_whitespace() != is_whitespace { // if the group ends then break
+    //             break;
+    //         }
+
+    //         end = start_index + i + c.len_utf8();
+
+ 
+    //     }
+
+    //     let token = &text[start_index..end]; // grab the group of letters we found above
+
+    //     let colour = keywords // get the colour it should be
+    //         .and_then(|map| map.get(token))
+    //         .and_then(|hex| hex_to_colour(hex))
+    //         .unwrap_or(default_colour);
+
+
+    //     job.append( // make it the colour it should be
+    //         token, 0.0, egui::TextFormat {
+    //             font_id: font.clone(),
+    //             color: colour,
+    //             ..Default::default()
+    //         });
+
+    //     start_index = end;
+
+        // second edition for the code
+
+        // first do comments and definitions (comments beneath and then function below that)
+
+        // check if the user wants the custom colours to override the naming and defining colours
+
+        // general structure
+        // - walk through all the text given until the end done with the loop this comment sits in
+        // - clump words toghether to avoid losing spaces check those words for our categoric signs such as // or declerations
+        // - if comments or delcators are found
+            // - check the override flag
+            // - check for the custom words and add them seperately
+        // - if not
+            // - add the comment or declarator witht the config properties
+
+        
         let is_whitespace = text[start_index..] // are we at a blank space or not
             .chars()
             .next()
             .unwrap()
             .is_whitespace();
 
-        let mut end = start_index;
+        let mut end = text.len(); // initlialise end variable (text.len incase the end of the file is reached before the word ends)
 
-        for (i, c) in text[start_index..].char_indices() { // loop over the current group of text
+        for (index, char) in text[start_index..].char_indices() { // try to build the next word
 
-            if c.is_whitespace() != is_whitespace { // if the group ends then break
-                break;
+            if char.is_whitespace() != is_whitespace { // if the end of the group of chars (mortals call them words)
+                
+                end = start_index + index; // found the end of the word
+                break; // exit the loop
+
             }
 
-            end = start_index + i + c.len_utf8();
-
- 
         }
 
-        let token = &text[start_index..end]; // grab the group of letters we found above
+        
+        let word = &text[start_index..end]; // store the word we are working with
 
-        let colour = keywords // get the colour it should be
-            .and_then(|map| map.get(token))
-            .and_then(|hex| hex_to_colour(hex))
-            .unwrap_or(default_colour);
+        let identifiers = language_config
+            .and_then(|identifiers| identifiers.get("identifiers"));
 
+        if let Some(comment_marker) = identifiers
+            .and_then(|comment| comment.get("comment")) {
+                if word.starts_with(comment_marker) {
 
-        job.append( // make it the colour it should be
-            token, 0.0, egui::TextFormat {
-                font_id: font.clone(),
-                color: colour,
-                ..Default::default()
-            });
+                    let indicator_end = start_index + comment_marker.len();
+                    let indicator = &text[start_index..indicator_end];
+
+                    let comment_text = &text[indicator_end..end];
+
+                    let comment_colour = language_config
+                        .and_then(|colour| colour.get("comments"))
+                        .and_then(|comment_colour| comment_colour.get("text-colour"))
+                        .and_then(|hex| hex_to_colour(hex))
+                        .unwrap_or(default_colour);
+
+                    let indicator_colour = language_config
+                        .and_then(|colour| colour.get("comments"))
+                        .and_then(|indicator_colour| indicator_colour.get("indicator-colour"))
+                        .and_then(|hex| hex_to_colour(hex))
+                        .unwrap_or(default_colour);
+
+                    job.append(indicator, 0.0, egui::TextFormat {
+                        font_id: font.clone(),
+                        color: indicator_colour,
+                        ..Default::default()
+                    });
+
+                    job.append(comment_text, 0.0, egui::TextFormat {
+                        font_id: font.clone(),
+                        color: comment_colour,
+                        ..Default::default()
+                    });
+
+                    
+                    start_index = end;
+                    continue;
+                }
+            }
+
+        job.append(word, 0.0, egui::TextFormat {
+            font_id: font.clone(),
+            color: default_colour,
+            ..Default::default()
+        });
 
         start_index = end;
-
 
     }
 
@@ -836,7 +935,8 @@ impl Info {
                 keywords,
                 hex_to_colour(&config.text_colour)
                     .unwrap_or(ui.visuals().text_color()),
-                config.font_size
+                config.font_size,
+                config.custom_highlight_override
             );
                     
             ui.fonts_mut(|fonts| fonts.layout_job(job))

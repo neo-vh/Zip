@@ -41,14 +41,30 @@
 
     ".rs": {
 
-      
-      "let": "#FF00C8",
-      "const": "#FF00C8",
-      "fn": "#6b7199",
-      "impl": "#6b7199",
-      "struct": "#6b7199",
-      "//": "#00FF00",
-      "if": "#0000FF"
+      "identifiers": {
+        "comment": "//",
+        "function": "fn",
+        "struct": "struct",
+        "implementation": "impl"
+      },
+
+      "exclusions": {
+        "let": "#4b3c3e"
+      },
+
+      "names": {
+
+        "definer-colour": "#4e254e",
+        "name-colour": "#536e57"
+
+      },
+
+      "comments": {
+
+        "indicator-colour": "#FF0000",
+        "text-colour": "#FF0000"
+
+      }
       
 
     },
