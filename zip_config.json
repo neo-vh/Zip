@@ -1,0 +1,36 @@
+{
+  "theme": "dark",
+  "text_colour": "#D4D4D4",
+  "background_colour": "#1E1E1E",
+  "accent_colour": "#4C8BF5",
+  "font_size": 14.0,
+  "show_line_numbers": true,
+  "line_number_width": 45.0,
+  "syntax_highlighting": true,
+  "directory_resizable": true,
+  "accent_overides_folder": true,
+  "directory_visible": true,
+  "directory_width": 200.0,
+  "auto_expand_folders": [
+    "src"
+  ],
+  "ignored_folders": [
+    ".git",
+    "target"
+  ],
+  "folder_colours": {
+    "src": "#146414",
+    "dist": "#141464",
+    ".git": "#641414",
+    "target": "#141464"
+  },
+  "file_colours": {},
+  "bottom_panel_resizable": true,
+  "bottom_panel_visible": true,
+  "bottom_panel_height": 180.0,
+  "default_bottom_tab": "terminal",
+  "window_width": 400.0,
+  "window_height": 300.0,
+  "languages": {},
+  "custom_highlight_override": false
+}
