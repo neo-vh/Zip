@@ -97,7 +97,7 @@ impl Default for UserConfig { // allow me to have a default function so I dont m
             ]),
             file_colours: HashMap::new(),
 
-            // Bottom panel
+            // Bottom panel (Terminal, Warnings, and Ouput)
             bottom_panel_resizable: true,
             bottom_panel_visible: true,
             bottom_panel_height: 180.0,
@@ -214,8 +214,11 @@ fn syntax_highlighting(
     // same loop but preserve new lines and spaces (add comments to actually remember what this does eventually ts confusing as fuck)
 
     let mut start_index = 0;
+    let mut unappended_start = 0; // keep track of where the unappended slice starts
 
-    while start_index < text.len() { // while start index isnt outside of file (keep track of the current position within the file)
+    // 'scan_file mean a the loop is labeled as scan
+
+   'scan_file: while start_index < text.len() { // while start index isnt outside of file (keep track of the current position within the file)
 
 
     //     // LOT OF FIXES NEEDED THIS WAS WRITTEN EXTREMELY POORLY AND VERY LATE AT NIGHT FINISHED AT 3:12 AM
@@ -340,6 +343,8 @@ fn syntax_highlighting(
         // - if not
             // - add the comment or declarator witht the config properties
 
+        // optimisation will allow the reading of entire slices that dont require different colouring instead of appending word after word
+
         
         let is_whitespace = text[start_index..] // are we at a blank space or not
             .chars()
@@ -349,70 +354,245 @@ fn syntax_highlighting(
 
         let mut end = text.len(); // initlialise end variable (text.len incase the end of the file is reached before the word ends)
 
-        for (index, char) in text[start_index..].char_indices() { // try to build the next word
+        for (offset, char) in text[start_index..].char_indices() { // loop through each character in the text
 
             if char.is_whitespace() != is_whitespace { // if the end of the group of chars (mortals call them words)
                 
-                end = start_index + index; // found the end of the word
-                break; // exit the loop
+                end = start_index + offset;
+                break;    
 
             }
 
         }
 
-        
-        let word = &text[start_index..end]; // store the word we are working with
+        let word = &text[start_index..end]; // word to inspect if not changes are needed keep going until they are
 
         let identifiers = language_config
             .and_then(|identifiers| identifiers.get("identifiers"));
 
-        if let Some(comment_marker) = identifiers
-            .and_then(|comment| comment.get("comment")) {
-                if word.starts_with(comment_marker) {
+        // inspect the word
 
-                    let indicator_end = start_index + comment_marker.len();
-                    let indicator = &text[start_index..indicator_end];
+        // check for any identifiers inside the word
 
-                    let comment_text = &text[indicator_end..end];
+        if let Some(identifiers) = identifiers { // check if the word is an identifier
 
-                    let comment_colour = language_config
-                        .and_then(|colour| colour.get("comments"))
-                        .and_then(|comment_colour| comment_colour.get("text-colour"))
-                        .and_then(|hex| hex_to_colour(hex))
-                        .unwrap_or(default_colour);
+            for (key, value) in identifiers { // key is type of identifier (what is it) value is the text that identifies that type
 
-                    let indicator_colour = language_config
-                        .and_then(|colour| colour.get("comments"))
-                        .and_then(|indicator_colour| indicator_colour.get("indicator-colour"))
-                        .and_then(|hex| hex_to_colour(hex))
-                        .unwrap_or(default_colour);
+                if word.starts_with(value) { // handle the type of identifier
 
-                    job.append(indicator, 0.0, egui::TextFormat {
-                        font_id: font.clone(),
-                        color: indicator_colour,
-                        ..Default::default()
-                    });
 
-                    job.append(comment_text, 0.0, egui::TextFormat {
-                        font_id: font.clone(),
-                        color: comment_colour,
-                        ..Default::default()
-                    });
+                    match key.as_str() { // which identifier did we find
+                        "comment" => { // look for the next \n making sure all words with custom colouring are handled
+                            
+                            let new_line_pos = text[start_index..]
+                                .find("\n")
+                                .map(|i| start_index + i) // the actual index of the end (calculated using the start index and the offset from that char)
+                                .unwrap_or(text.len());
 
-                    
-                    start_index = end;
-                    continue;
+                            let comment_colours = language_config // the colour config for comments
+                                .and_then(|comments| comments.get("comments"));
+
+
+                            let indicator_end = start_index + value.len(); // move past the indicator we found to the actual text of the comment
+
+                            let comment_text = &text[indicator_end..new_line_pos];
+                            let comment_indicator = value; // the identifier we found
+
+                            // STILL NEEDS CUSTOM COLOUR HANDLING
+
+                            if unappended_start < start_index {
+                                job.append(&text[unappended_start..start_index], 0.0, egui::TextFormat {
+                                    font_id: font.clone(),
+                                    color: default_colour,
+                                    ..Default::default()
+                                });
+                            }
+
+                            if overide_custom {
+
+
+
+                            } else {
+
+                                job.append(comment_indicator, 0.0, egui::TextFormat { // add the indicator
+                                    font_id: font.clone(),
+                                    color: comment_colours
+                                        .and_then(|indicator_colour| indicator_colour.get("indicator-colour"))
+                                        .and_then(|hex| hex_to_colour(hex))
+                                        .unwrap_or(default_colour),
+                                    ..Default::default() 
+                                });
+
+                            
+
+                                job.append(comment_text, 0.0, egui::TextFormat { // add the text
+                                    font_id: font.clone(),
+                                    color: comment_colours
+                                        .and_then(|text_colour| text_colour.get("text-colour"))
+                                        .and_then(|hex| hex_to_colour(hex))
+                                        .unwrap_or(default_colour),
+                                    ..Default::default()
+                                });
+
+                            }   
+
+                            start_index = new_line_pos;
+                            unappended_start = new_line_pos;
+                            continue 'scan_file;
+
+
+                        },
+
+                        "function" => { // needs to work with the comment code because comments can be inside the arguement parts
+                            let name_end = text[start_index..] // get the spot where the name ends
+                                .find("(")
+                                .map(|offset| start_index + offset)
+                                .unwrap_or(text.len());
+                            
+                            let indicator_end = start_index + value.len(); // where the indicator ends
+
+                            let arguement_end = text[name_end..] // where the arguements end
+                                .find(")")
+                                .map(|offset| name_end + offset + 1)
+                                .unwrap_or(text.len());
+
+                            let indicator = value;
+                            let name_text = &text[indicator_end..name_end]; // the name being coloured
+                            let arguement_text = &text[name_end..arguement_end]; // the arguements for the function
+
+                            let function_colours = language_config
+                                .and_then(|colours| colours.get("names"));
+
+                            // flush the unappened slice
+
+                            if unappended_start < start_index {
+
+                                job.append(&text[unappended_start..start_index], 0.0, egui::TextFormat {
+                                    font_id: font.clone(),
+                                    color: default_colour,
+                                    ..Default::default()
+                                });
+
+                            }
+
+                            // add the colourful stuffies :)
+
+                            job.append(indicator, 0.0, egui::TextFormat {
+
+                                font_id: font.clone(),
+                                color: function_colours
+                                    .and_then(|id_colour| id_colour.get("definer-colour"))
+                                    .and_then(|hex| hex_to_colour(hex))
+                                    .unwrap_or(default_colour),
+                                ..Default::default()
+
+                            });
+
+                            job.append(name_text, 0.0, egui::TextFormat {
+                                font_id: font.clone(),
+                                color: function_colours
+                                    .and_then(|name_colour| name_colour.get("name-colour"))
+                                    .and_then(|hex| hex_to_colour(hex))
+                                    .unwrap_or(default_colour),
+                                ..Default::default()
+                            });
+
+                            job.append(arguement_text, 0.0, egui::TextFormat {
+                                font_id: font.clone(),
+                                color: function_colours
+                                    .and_then(|arg_colour| arg_colour.get("arguements-colour"))
+                                    .and_then(|hex| hex_to_colour(hex))
+                                    .unwrap_or(default_colour),
+                                ..Default::default()
+                            });
+
+                            start_index = arguement_end;
+                            unappended_start = arguement_end;
+                            continue 'scan_file;
+
+                        }
+
+                        "string" => { // value is a quote
+
+                            let string_colours = language_config
+                                .and_then(|string_colours| string_colours.get("string"));
+
+                            let indicator_end = start_index + value.len(); // move past the first indicator
+
+                            let string_end = text[indicator_end..]
+                                .find(value)
+                                .map(|offset| start_index + offset); // keep this as an option for the end thing 
+
+                            let text_end = string_end.unwrap_or(text.len());
+
+                            let string_text = &text[indicator_end..text_end];
+
+                            job.append(value, 0.0, egui::TextFormat {
+
+                                font_id: font.clone(),
+                                color: string_colours
+                                    .and_then(|indicator_colour| indicator_colour.get("indicator-colour"))
+                                    .and_then(|hex| hex_to_colour(hex))
+                                    .unwrap_or(default_colour),
+                                ..Default::default()
+
+                            }); // add the first opening quote
+
+                            job.append(string_text, 0.0, egui::TextFormat { // add the text for the string
+
+                                font_id: font.clone(),
+                                color: string_colours
+                                    .and_then(|text_colour| text_colour.get("text-colour"))
+                                    .and_then(|hex| hex_to_colour(hex))
+                                    .unwrap_or(default_colour),
+                                ..Default::default()
+
+                            });
+
+                            let next_start = if let Some(string_end) = string_end {
+                                let quote_end = string_end + value.len();
+                                job.append(&text[string_end..quote_end], 0.0, egui::TextFormat {
+                                    font_id: font.clone(),
+                                    color: string_colours
+                                        .and_then(|indicator_colour| indicator_colour.get("indicator-colour"))
+                                        .and_then(|hex| hex_to_colour(hex))
+                                        .unwrap_or(default_colour),
+                                    ..Default::default()
+                                });
+                                quote_end
+                            } else {
+                                text.len()
+                            };
+
+                            start_index = next_start;
+                            unappended_start = next_start
+
+                        }
+
+                        _ => {
+                            break; // unable to identifiy the type of identifier
+                        }
+                    }
+
                 }
-            }
 
-        job.append(word, 0.0, egui::TextFormat {
-            font_id: font.clone(),
+            }
+        }
+
+
+        // advance position still needed (plain start)
+
+
+        start_index = end; // advance the current starting position
+
+    }
+
+    if unappended_start < text.len() {
+        job.append(&text[unappended_start..], 0.0, egui::TextFormat {
+            font_id: font,
             color: default_colour,
             ..Default::default()
         });
-
-        start_index = end;
-
     }
 
     job // return job
@@ -812,7 +992,7 @@ impl App {
                 match serde_json::from_str::<UserConfig>(&contents) { 
                     Ok(config) => { // succesfully loaded the config
                         self.config = config;
-                        println!("Refreshed Config Styling");
+                        self._output_print(format!("Refreshed Config Styling"));
 
                         // change things like theme
 
@@ -870,11 +1050,13 @@ impl App {
 
     fn save_file(&mut self) {
         if let Some(path) = &self.current_path {
-            match std::fs::write(path, &self.info.memo_text) {
-                Ok(()) => {
-                    println!("Saved {:?}", path);
+            match std::fs::write(path, &self.info.memo_text) { // write the current contents of memo text into the file
+                Ok(()) => { // not an error
+                    self.loaded_files
+                        .insert(path.clone(), self.info.memo_text.clone()); // make the stored text match the file text
+                    self._output_print(format!("Saved {:?}", path));
                 }
-                Err(error) => {
+                Err(error) => { // uh oh an error
                     self.warn_print(format!("Failed to save {:?}: {:?}", path, error));
                 }
             }

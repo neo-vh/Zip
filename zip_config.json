@@ -1,10 +1,10 @@
 {
   "theme": "dark",
-  "text_colour": "#D4D4D4",
-  "background_colour": "#1E1E1E",
+  "text_colour": "#DDDDDD",
+  "background_colour": "#000000",
   "accent_colour": "#4C8BF5",
   "font_size": 14.0,
-  "show_line_numbers": true,
+  "show_line_numbers": false,
   "line_number_width": 45.0,
   "syntax_highlighting": true,
   "directory_resizable": true,
@@ -14,10 +14,7 @@
   "auto_expand_folders": [
     "src"
   ],
-  "ignored_folders": [
-    ".git",
-    "target"
-  ],
+  "ignored_folders": [],
   "folder_colours": {
     "src": "#146414",
     "dist": "#141464",
@@ -31,6 +28,40 @@
   "default_bottom_tab": "terminal",
   "window_width": 400.0,
   "window_height": 300.0,
-  "languages": {},
+  "languages": {
+    ".json": {
+        "identifiers": {
+            "string": "\""
+        }
+    },
+
+    ".rs": {
+      "identifiers": {
+        "comment": "//",
+        "function": "fn",
+        "struct": "struct",
+        "implementation": "impl",
+        "string": "\""
+      },
+      "exclusions": {
+        "let": "#F38BA8",
+        "mut": "#F38BA8"
+      },
+      "names": {
+        "definer-colour": "#CBA6F7",
+        "name-colour": "#89B4FA",
+        "arguements-colour": "#FF00FF"
+      },
+      "comments": {
+        "indicator-colour": "#909090",
+        "text-colour": "#505050"
+      },
+      "string": {
+        "indicator-colour": "#df8c40",
+        "text-colour": "#df8c80"
+      }
+    }
+
+  },
   "custom_highlight_override": false
 }
