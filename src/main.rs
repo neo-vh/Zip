@@ -6,7 +6,7 @@
 mod file_system; // handle all the recursive and long file system stuff
 
 use std::{collections::HashMap, fs, path::{Path, PathBuf}};
-use eframe::{egui};
+use eframe::{egui, wgpu::naga::SubgroupOperation::Max};
 use serde::Deserialize;
 
 use crate::BottomPanel::{Output, Terminal, Warnings}; // shortens the names for the BottomPanel enums
@@ -23,6 +23,8 @@ struct UserConfig { // user customisable options
     background_colour: String,
     accent_colour: String,
     font_size: f32,
+    editor_colour: String,
+    terminal_area_colour: String,
 
     // Editor
     show_line_numbers: bool,
@@ -59,7 +61,11 @@ struct UserConfig { // user customisable options
             >
     >,
 
-    custom_highlight_override: bool
+    custom_highlight_override: bool,
+
+    close_button: HashMap<String, String>,
+    min_button: HashMap<String, String>,
+    max_button: HashMap<String, String>
 }
 
 impl Default for UserConfig { // allow me to have a default function so I dont manually have to set 4 thousand values when giving egui the values
@@ -71,6 +77,8 @@ impl Default for UserConfig { // allow me to have a default function so I dont m
             background_colour: "#1E1E1E".into(),
             accent_colour: "#4C8BF5".into(),
             font_size: 14.0,
+            editor_colour: "#000000".into(),
+            terminal_area_colour: "#000000".into(),
 
             // Editor
             show_line_numbers: true,
@@ -108,7 +116,11 @@ impl Default for UserConfig { // allow me to have a default function so I dont m
             window_height: 300.0,
 
             languages: HashMap::new(), // the hashmap containing all the syntax highlighting information
-            custom_highlight_override: false // custom colours dont by default override the categoric ones
+            custom_highlight_override: false, // custom colours dont by default override the categoric ones
+
+            close_button: HashMap::new(),
+            min_button: HashMap::new(),
+            max_button: HashMap::new()
         }
     }
 }
@@ -443,7 +455,7 @@ fn syntax_highlighting(
 
                         },
 
-                        "function" => { // needs to work with the comment code because comments can be inside the arguement parts
+                        "function" => { // needs to work with the comment code because comments can be inside the arguement parts (this needs to be fixed but isnt critical)
                             let name_end = text[start_index..] // get the spot where the name ends
                                 .find("(")
                                 .map(|offset| start_index + offset)
@@ -521,11 +533,23 @@ fn syntax_highlighting(
 
                             let string_end = text[indicator_end..]
                                 .find(value)
-                                .map(|offset| start_index + offset); // keep this as an option for the end thing 
+                                .map(|offset| indicator_end + offset); // keep this as an option for the end thing 
 
                             let text_end = string_end.unwrap_or(text.len());
 
                             let string_text = &text[indicator_end..text_end];
+
+                            if unappended_start < start_index { // add the unappened stuff if the unappened start is behind
+
+                                job.append(&text[unappended_start..start_index], 0.0, egui::TextFormat {
+
+                                    font_id: font.clone(),
+                                    color: default_colour,
+                                    ..Default::default()
+
+                                });
+
+                            }
 
                             job.append(value, 0.0, egui::TextFormat {
 
@@ -567,7 +591,7 @@ fn syntax_highlighting(
                             start_index = next_start;
                             unappended_start = next_start
 
-                        }
+                        },
 
                         _ => {
                             break; // unable to identifiy the type of identifier
@@ -639,7 +663,6 @@ impl eframe::App for App {
 
         egui::Panel::top("menu_bar").show(ui, |ui| { // make the panel containing the menu bar
             egui::MenuBar::new().ui(ui, |ui| { // make the menubar
-
                 ui.menu_button("File", |ui| { // create main button categories
 
                     if ui.button("Close").clicked() { 
@@ -711,7 +734,113 @@ impl eframe::App for App {
 
                     }
 
+                });
+
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    
+                    // close button
+
+                    if ui.add(
+                        egui::Button::new(
+                            egui::RichText::new(self.config.close_button
+                                .get("symbol")
+                                .map(String::as_str)
+                                .unwrap_or("X")
+                            ).color(self.config.close_button.get("colour")
+                                .and_then(|hex| hex_to_colour(hex))
+                                .unwrap_or(hex_to_colour(&self.config.text_colour)
+                                    .unwrap_or(ui.visuals().text_color())
+                                )
+                            )
+                            .font(egui::FontId::proportional(
+                                self.config.close_button.get("font_size")
+                                    .and_then(|size| size.parse::<f32>().ok())
+                                    .filter(|size| size.is_finite() && *size > 0.0)
+                                    .unwrap_or(16.0),
+                            ))
+
+                        )
+                            .fill(egui::Color32::TRANSPARENT)
+                            .stroke(egui::Stroke::NONE)
+                    ).clicked() {
+                       ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close); // close the app 
+                    }
+                    
+                    // maximise button
+
+                    let maximised = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false)); // max or not
+                    if ui.add(
+                        egui::Button::new(
+                            egui::RichText::new(self.config.max_button
+                                .get("symbol")
+                                .map(String::as_str) // convert to a str slice
+                                .unwrap_or("□")    
+                            ).color(
+
+                                self.config.max_button
+                                    .get("colour")
+                                    .and_then(|hex| hex_to_colour(hex))
+                                    .unwrap_or(hex_to_colour(&self.config.text_colour)
+                                        .unwrap_or(ui.visuals().text_color())
+                                    )
+
+                            ).font(egui::FontId::proportional(
+                                self.config.max_button.get("font_size")
+                                    .and_then(|size| size.parse::<f32>().ok())
+                                    .filter(|size| size.is_finite() && *size > 0.0)
+                                    .unwrap_or(16.0),
+                            ))
+
+                        )
+                            .fill(egui::Color32::TRANSPARENT)
+                            .stroke(egui::Stroke::NONE) 
+                    ).clicked() {
+                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Maximized(!maximised)); // flip the state
+                    }
+
+                    // minimise button
+
+                    if ui.add(
+                        egui::Button::new(
+                            egui::RichText::new(
+                                self.config.min_button
+                                    .get("symbol")
+                                    .map(String::as_str)
+                                    .unwrap_or("-")
+                            ).color(
+                                self.config.min_button
+                                    .get("colour")
+                                    .and_then(|hex| hex_to_colour(hex))
+                                    .unwrap_or(hex_to_colour(&self.config.text_colour)
+                                        .unwrap_or(ui.visuals().text_color())
+                                    )   
+                            ).font(egui::FontId::proportional(
+                                self.config.close_button.get("font_size")
+                                    .and_then(|size| size.parse::<f32>().ok())
+                                    .filter(|size| size.is_finite() && *size > 0.0)
+                                    .unwrap_or(16.0),
+                            ))
+                        )
+                            .fill(egui::Color32::TRANSPARENT)
+                            .stroke(egui::Stroke::NONE)
+                    ).clicked() {
+                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                    }
+
+                    // drag area in the middle
+
+                    let drag_area = ui.allocate_response( // in the middle because it is placed after the buttons which are placed in order from right to left
+                        ui.available_size(),
+                        egui::Sense::drag()
+                    );
+
+                    if drag_area.drag_started_by(egui::PointerButton::Primary) {
+                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                    }
+
                 })
+
+
 
             });
         });
@@ -777,7 +906,9 @@ impl eframe::App for App {
                         egui::ScrollArea::both()
                             .show(ui, |ui| {
 
-
+                        ui.visuals_mut().text_edit_bg_color =
+                                hex_to_colour(&self.config.terminal_area_colour); // set the custom colour for the text edit
+                        
                         ui.add(
                                 egui::TextEdit::multiline(
                                     
@@ -1229,6 +1360,8 @@ impl Info {
                         );
                     }
 
+                    ui.visuals_mut().text_edit_bg_color = 
+                        hex_to_colour(&config.editor_colour); // set the custom editor colour
 
                     ui.add(
                         egui::TextEdit::multiline(memo_text) // use ::show eventually for galley
@@ -1338,7 +1471,8 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([400.0, 300.0])
-            .with_title("Zip"),
+            .with_title("Zip")
+            .with_decorations(false),
 
         ..Default::default()
     };

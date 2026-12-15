@@ -1,37 +1,63 @@
 {
   "theme": "dark",
-  "text_colour": "#DDDDDD",
-  "background_colour": "#000000",
-  "accent_colour": "#4C8BF5",
-  "font_size": 14.0,
+  "text_colour": "#E0E2E5",
+  "background_colour": "#202225",
+  "accent_colour": "#66717D",
+  "font_size": 15.0,
+  "editor_colour": "#282B30",
+  "terminal_area_colour": "#23262A",
   "show_line_numbers": false,
-  "line_number_width": 45.0,
+  "line_number_width": 52.0,
   "syntax_highlighting": true,
   "directory_resizable": true,
   "accent_overides_folder": true,
   "directory_visible": true,
-  "directory_width": 200.0,
+  "directory_width": 220.0,
+  "close_button": {
+    "colour": "#D6D8DC",
+    "symbol": "x",
+    "font_size": "16"
+  },
+  "min_button": {
+    "colour": "#D6D8DC",
+    "symbol": "-",
+    "font_size": "16"
+  },
+  "max_button": {
+    "colour": "#D6D8DC",
+    "symbol": "+",
+    "font_size": "16"
+  },
   "auto_expand_folders": [
     "src"
   ],
   "ignored_folders": [],
   "folder_colours": {
-    "src": "#146414",
-    "dist": "#141464",
-    ".git": "#641414",
-    "target": "#141464"
+    "src": "#AEBBC7",
+    "dist": "#B1BBAF",
+    ".git": "#BBAEB2",
+    "target": "#B8B0A3"
   },
-  "file_colours": {},
+  "file_colours": {
+    "Cargo.toml": "#C3C7CD",
+    "Cargo.lock": "#B8BEC5",
+    "README.md": "#CDD0D3",
+    "zip_config.json": "#BFC3C8"
+  },
   "bottom_panel_resizable": true,
-  "bottom_panel_visible": true,
-  "bottom_panel_height": 180.0,
+  "bottom_panel_visible": false,
+  "bottom_panel_height": 210.0,
   "default_bottom_tab": "terminal",
-  "window_width": 400.0,
-  "window_height": 300.0,
+  "window_width": 1280.0,
+  "window_height": 800.0,
   "languages": {
     ".json": {
         "identifiers": {
             "string": "\""
+        },
+        "string": {
+              "indicator-colour": "#AEB6BF",
+              "text-colour": "#00FF20"
         }
     },
 
@@ -44,21 +70,21 @@
         "string": "\""
       },
       "exclusions": {
-        "let": "#F38BA8",
-        "mut": "#F38BA8"
+        "let": "#C5CAD0",
+        "mut": "#C5CAD0"
       },
       "names": {
-        "definer-colour": "#CBA6F7",
-        "name-colour": "#89B4FA",
-        "arguements-colour": "#FF00FF"
+        "definer-colour": "#B8BEC5",
+        "name-colour": "#DCE0E4",
+        "arguements-colour": "#C5CBD1"
       },
       "comments": {
-        "indicator-colour": "#909090",
-        "text-colour": "#505050"
+        "indicator-colour": "#8C939B",
+        "text-colour": "#AEB4BB"
       },
       "string": {
-        "indicator-colour": "#df8c40",
-        "text-colour": "#df8c80"
+        "indicator-colour": "#BFC3C8",
+        "text-colour": "#C9C7BD"
       }
     }
 
