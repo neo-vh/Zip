@@ -6,7 +6,7 @@
 mod file_system; // handle all the recursive and long file system stuff
 
 use std::{collections::HashMap, fs, path::{Path, PathBuf}};
-use eframe::{egui, wgpu::naga::SubgroupOperation::Max};
+use eframe::{egui};
 use serde::Deserialize;
 
 use crate::BottomPanel::{Output, Terminal, Warnings}; // shortens the names for the BottomPanel enums
@@ -25,6 +25,11 @@ struct UserConfig { // user customisable options
     font_size: f32,
     editor_colour: String,
     terminal_area_colour: String,
+
+    // Find Bar
+
+    find_bar_configs: HashMap<String, HashMap<String, String>>,
+
 
     // Editor
     show_line_numbers: bool,
@@ -120,7 +125,8 @@ impl Default for UserConfig { // allow me to have a default function so I dont m
 
             close_button: HashMap::new(),
             min_button: HashMap::new(),
-            max_button: HashMap::new()
+            max_button: HashMap::new(),
+            find_bar_configs: HashMap::new(), // all the colour settings
         }
     }
 }
@@ -148,6 +154,8 @@ struct DirectoryView {
 }
 
 struct App {
+    search_query: String,
+    find_open: bool,
     config: UserConfig, // the user configs read from a json file on request
     info: Info,
     bottom_panel: BottomTab,
@@ -632,6 +640,15 @@ impl eframe::App for App {
     ) {
 
         if ui.input_mut(|i| i.consume_key(
+            egui::Modifiers::CTRL,
+            egui::Key::F 
+        )) {
+            
+            self.flip_find(); // open the finder (or close)
+
+        }
+
+        if ui.input_mut(|i| i.consume_key(
             egui::Modifiers::CTRL | egui::Modifiers::SHIFT,
             egui::Key::R
         )) {
@@ -983,7 +1000,101 @@ impl eframe::App for App {
             }
 
         egui::CentralPanel::default().show(ui, |ui| { // panel that occupies the space the other panels leave over
-            
+
+            if self.find_open { // should it be open or not?
+
+                let pos = ui.max_rect().right_top() + egui::vec2(-260.0, 12.0); // get the offset from the top right corner to display the area 
+
+                egui::Area::new(egui::Id::new("find_panel"))
+                    .fixed_pos(pos)
+                    .order(egui::Order::Foreground)
+                    .show(ui.ctx(), |ui| {
+
+                        let dropshadow_configs = self.config.find_bar_configs
+                            .get("drop_shadow"); // the settings for the drop down menu
+
+                        let colours = self.config.find_bar_configs
+                            .get("colours"); // the colours for the panels
+
+                        let border = self.config.find_bar_configs
+                            .get("border");
+
+                        let drop_shadow_rgb = dropshadow_configs
+                            .and_then(|colours| colours.get("colour"))
+                            .and_then(|hex| hex_to_colour(hex))
+                            .unwrap_or(ui.visuals().popup_shadow.color);
+
+
+                        // transperancy shit
+                        let alpha = dropshadow_configs
+                            .and_then(|size| size.get("transperancy"))
+                            .and_then(|size| size.parse::<u8>().ok())
+                            .unwrap_or(200);
+
+                        let drop_shadow_colour = egui::Color32::from_rgba_unmultiplied(
+                            drop_shadow_rgb.r(),
+                            drop_shadow_rgb.g(),
+                            drop_shadow_rgb.b(),
+                            alpha // the transperancy value
+                        );
+
+                        egui::Frame::new()
+                            .inner_margin(egui::Margin::same(6))
+                            .fill(colours
+                                .and_then(|colours| colours.get("panel"))
+                                .and_then(|hex| hex_to_colour(hex))
+                                .unwrap_or(ui.visuals().panel_fill)    
+                            )
+                            .stroke(egui::Stroke {
+                                width: border
+                                    .and_then(|border| border.get("size"))
+                                    .and_then(|size| size.parse::<f32>().ok())
+                                    .unwrap_or(2.0),
+                                 // needs the int parsing
+                                color: border
+                                    .and_then(|colours| colours.get("colour"))
+                                    .and_then(|hex| hex_to_colour(hex))
+                                    .unwrap_or(ui.visuals().widgets.active.bg_stroke.color)
+
+                            }).shadow(egui::Shadow {
+
+                                color: drop_shadow_colour,
+                                ..ui.visuals().popup_shadow                              
+
+                            })
+                            .show(ui, |ui| {
+
+                                ui.horizontal(|ui| {
+
+                                    ui.add(
+                                        egui::Label::new("Search : ")
+                                    );
+
+                                    ui.add(
+                                        egui::TextEdit::singleline( // custom colours need a layoutjob
+                                            &mut self.search_query
+                                        ).background_color(
+                                            colours
+                                                .and_then(|search| search.get("search_bar"))
+                                                .and_then(|hex| hex_to_colour(hex))
+                                                .unwrap_or(ui.visuals().text_edit_bg_color())   
+                                        ).text_color(colours
+                                            .and_then(|colours| colours.get("text"))
+                                            .and_then(|hex| hex_to_colour(hex))
+                                            .unwrap_or(hex_to_colour(&self.config.text_colour)
+                                                .unwrap_or(ui.visuals().text_color())
+                                            )
+                                        )
+                                    )
+                                });
+
+
+                            })
+
+                    });
+
+            }
+
             ui.vertical(|ui| {
 
 
@@ -1076,7 +1187,13 @@ impl eframe::App for App {
 
 impl App {
 
-        // to add colour printing I need a layouter for the text edit aswell as making it read only for specific tabs (read only is done)
+    fn flip_find(&mut self) {
+
+        self.find_open = !self.find_open; // make the search bar open
+
+    }
+
+    // to add colour printing I need a layouter for the text edit aswell as making it read only for specific tabs (read only is done)
 
     fn _output_print(&mut self, text: String) {
 
@@ -1491,7 +1608,9 @@ fn main() -> eframe::Result {
             }
 
             Ok(Box::new(App {
+                search_query: String::new(),
                 loaded_files: HashMap::new(),
+                find_open: false,
                 info: Info {
                     memo_text: String::new(),
                     heading: None,
@@ -1516,7 +1635,7 @@ fn main() -> eframe::Result {
 
                 current_path: None,
                 current_dir: None,
-                files_in_root: Vec::new()
+                files_in_root: Vec::new(),
             }))
         }),
     )

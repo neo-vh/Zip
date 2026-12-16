@@ -13,6 +13,25 @@
   "accent_overides_folder": true,
   "directory_visible": true,
   "directory_width": 220.0,
+
+  "find_bar_configs": {
+      "colours": {
+        "panel": "#101010",
+        "search_bar": "#000000",
+        "text": "#E0E2E5"
+      },
+
+      "border": {
+        "colour": "#303030",
+        "size": "1"
+      },
+
+      "drop_shadow": {
+        "colour": "#101010",
+        "transperancy": "100" 
+      }
+  },
+
   "close_button": {
     "colour": "#D6D8DC",
     "symbol": "x",
@@ -56,8 +75,8 @@
             "string": "\""
         },
         "string": {
-              "indicator-colour": "#AEB6BF",
-              "text-colour": "#00FF20"
+              "indicator-colour": "#00FF00",
+              "text-colour": "#00FF40"
         }
     },
 
@@ -79,12 +98,12 @@
         "arguements-colour": "#C5CBD1"
       },
       "comments": {
-        "indicator-colour": "#8C939B",
-        "text-colour": "#AEB4BB"
+        "indicator-colour": "#808080",
+        "text-colour": "#606060"
       },
       "string": {
-        "indicator-colour": "#BFC3C8",
-        "text-colour": "#C9C7BD"
+        "indicator-colour": "#00FF80",
+        "text-colour": "#00FF50"
       }
     }
 
